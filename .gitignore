@@ -1,0 +1,12 @@
+.harness/
+tasks/run.log
+tasks/STOP
+tasks/next.json
+tasks/*/phase*-output.json
+tasks/*/.test-baseline.json
+roblox/sourcemap.json
+roblox/build/
+.mcp.json
+__pycache__/
+*.rbxl
+*.rbxlx

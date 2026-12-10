@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""다른 모델에게 읽기 전용으로 묻는다 — 교차 검증·회의·화면 판정용. 코드는 절대 고치지 않게 부른다.
+
+  python3 harness/ask.py <codex|grok|gemini|second> [--component 이름] [--image 파일 ...] [-f 프롬프트파일 | "프롬프트"]
+
+- second = Claude 두 번째 계정(harness.json accounts.second, Opus 한 모델·한 역할만).
+- 실패해도 막지 않는다: 답 대신 `(unavailable: 이유)` 를 찍고 exit 0 — 부른 쪽은 그 목소리 없이 계속한다.
+- 호출마다 .harness/metrics.jsonl 에 type=ask 로 남겨 `run.py measure` 가 구성요소별 사용량을 센다.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run import config, record  # noqa: E402
+
+READ_ONLY = ("\n\n[규칙] 너는 검토자다. 파일을 고치거나 명령으로 상태를 바꾸지 마라. 읽고 판단해서 글로만 답하라. "
+             "근거(파일·줄·화면)를 대고, 모르면 모른다고 적어라.")
+
+
+def build(who: str, prompt: str, images: list[str]) -> tuple[list[str], dict, str | None]:
+    cfg = config()
+    env = dict(os.environ)
+    out_file = None
+    if images:
+        prompt += "\n\n살펴볼 이미지 파일: " + ", ".join(images)
+    if who == "second":
+        acc = cfg.get("accounts", {}).get("second", {})
+        env["CLAUDE_CONFIG_DIR"] = os.path.expanduser(acc.get("config_dir", "~/.claude-pro2"))
+        cmd = [os.environ.get("CLAUDE_BIN", "claude"), "-p", prompt, "--model", acc.get("model", "claude-opus-5-5"),
+               "--disallowedTools", "Edit,Write,NotebookEdit,Bash"]
+    elif who == "codex":
+        out_file = tempfile.mktemp(suffix=".txt")
+        cmd = list(cfg["external"]["codex"]["cmd"]) + ["-o", out_file]
+        for im in images:
+            cmd += ["-i", im]
+        cmd.append(prompt)
+    elif who == "grok":
+        ext = cfg["external"]["grok"]
+        cmd = list(ext["cmd"]) + (["-m", ext["model"]] if ext.get("model") else []) + [prompt]
+    elif who == "gemini":
+        ext = cfg["external"]["gemini"]
+        cmd = list(ext["cmd"]) + (["--model", ext["model"]] if ext.get("model") else [])
+        for d in {str(Path(im).resolve().parent) for im in images}:
+            cmd += ["--add-dir", d]
+        cmd += ["-p", prompt]
+    else:
+        raise SystemExit(f"모르는 대상: {who}")
+    return cmd, env, out_file
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    if not args:
+        print(__doc__)
+        sys.exit(2)
+    who, rest = args[0], args[1:]
+    images, component, prompt = [], "", ""
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--image":
+            images.append(rest[i + 1]); i += 2
+        elif a == "--component":
+            component = rest[i + 1]; i += 2
+        elif a == "-f":
+            prompt = Path(rest[i + 1]).read_text(encoding="utf-8"); i += 2
+        else:
+            prompt = (prompt + " " + a).strip(); i += 1
+    cmd, env, out_file = build(who, prompt + READ_ONLY, images)
+    t0 = time.time()
+    try:
+        r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+        text = Path(out_file).read_text(encoding="utf-8") if out_file and Path(out_file).exists() else r.stdout
+        ok = r.returncode == 0 and text.strip() != ""
+        if not ok:
+            text = f"(unavailable: rc={r.returncode} {(r.stderr or r.stdout).strip()[-300:]})"
+    except (OSError, subprocess.TimeoutExpired) as e:
+        ok, text = False, f"(unavailable: {type(e).__name__} {e})"[:400]
+    record("ask", who=who, component=component, ok=ok, seconds=round(time.time() - t0))
+    print(text.strip())
+
+
+if __name__ == "__main__":
+    main()

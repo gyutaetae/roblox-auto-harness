@@ -1,0 +1,139 @@
+"""러너 동작 시험 — 가짜 claude 로 돌린다. 실행: python3 -m unittest discover -s tests"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+FAKE_CLAUDE = textwrap.dedent(r'''
+    #!/usr/bin/env python3
+    import json, os, re, sys
+    from pathlib import Path
+    args = sys.argv[1:]
+    model = args[args.index("--model") + 1]
+    prompt = args[-1]
+    root = Path.cwd()
+    log = root / "fake-calls.log"
+    with log.open("a") as f:
+        f.write(model + "\n")
+    mode = (root / "fake-mode").read_text().strip() if (root / "fake-mode").exists() else "ok"
+    if mode == "limit" and model == "build-model":
+        print("You've hit your usage limit · resets 3am"); sys.exit(1)
+    m = re.search(r"tasks/([^/\s]+)/index\.json", prompt)
+    if m:
+        p = root / "tasks" / m.group(1) / "index.json"
+        d = json.loads(p.read_text())
+        ph = next(x for x in d["phases"] if x["status"] != "completed")
+        ph["status"] = "completed"
+        p.write_text(json.dumps(d))
+        (root / f"work-{m.group(1)}-{ph['phase']}.txt").write_text("done")
+        if mode == "break":
+            (root / "broken").write_text("1")
+    print(json.dumps({"total_cost_usd": 0.01, "num_turns": 2, "usage": {"input_tokens": 10, "output_tokens": 5}}))
+''').lstrip()
+
+
+class HarnessTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        shutil.copytree(REPO / "harness", self.tmp / "harness")
+        cfg = json.loads((REPO / "harness.json").read_text())
+        cfg["models"] = {"build": "build-model", "fallback": "fallback-model", "check": "x", "plan": "x", "next_task": "x"}
+        cfg["gate"] = {"commands": ["true"], "tests": "if [ -f broken ]; then echo 'FAIL a.spec › breaks'; exit 1; fi; echo '1 passed, 0 failed'",
+                       "timeout_sec": 30}
+        cfg["phase"] = {"timeout_sec": 30, "max_retries": 1}
+        cfg["publish"] = {"after_task": "none"}
+        cfg["vmc"] = {"enabled": False}
+        cfg["accounts"] = {"main": {"config_dir": ""}}
+        (self.tmp / "harness.json").write_text(json.dumps(cfg))
+        fake = self.tmp / "fake-claude"
+        fake.write_text(FAKE_CLAUDE)
+        fake.chmod(0o755)
+        self.env = {**os.environ, "CLAUDE_BIN": str(fake)}
+        for c in (["git", "init", "-q", "-b", "main"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]):
+            subprocess.run(c, cwd=self.tmp, check=True)
+        (self.tmp / ".gitignore").write_text(".harness/\nfake-calls.log\nfake-mode\n")
+        self.make_task("1-first", 2)
+        subprocess.run(["git", "add", "-A"], cwd=self.tmp, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=self.tmp, check=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def make_task(self, d, n):
+        tdir = self.tmp / "tasks" / d
+        tdir.mkdir(parents=True)
+        (tdir / "index.json").write_text(json.dumps({"task": d, "phases": [{"phase": i, "name": f"p{i}", "status": "pending"} for i in range(n)]}))
+        for i in range(n):
+            (tdir / f"phase{i}.md").write_text(f"# phase {i}\n할 일")
+        top = self.tmp / "tasks" / "index.json"
+        data = json.loads(top.read_text()) if top.exists() else {"tasks": []}
+        data["tasks"].append({"id": int(d.split("-")[0]), "name": d, "dir": d, "status": "pending"})
+        top.write_text(json.dumps(data))
+
+    def run_task(self, d):
+        return subprocess.run([sys.executable, "harness/run.py", "task", d], cwd=self.tmp, env=self.env,
+                              capture_output=True, text=True, timeout=120)
+
+    def top_status(self, d):
+        return next(t for t in json.loads((self.tmp / "tasks/index.json").read_text())["tasks"] if t["dir"] == d)["status"]
+
+    def metrics(self):
+        return [json.loads(l) for l in (self.tmp / ".harness/metrics.jsonl").read_text().splitlines()]
+
+    def test_happy_path_completes_and_commits_each_phase(self):
+        r = self.run_task("1-first")
+        self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)
+        log = subprocess.run(["git", "log", "--oneline"], cwd=self.tmp, capture_output=True, text=True).stdout
+        self.assertIn("phase 0", log)
+        self.assertIn("phase 1", log)
+        kinds = [m["type"] for m in self.metrics()]
+        self.assertEqual(kinds.count("phase"), 2)
+        self.assertIn("task", kinds)
+
+    def test_gate_rejects_new_failing_test_then_defers(self):
+        (self.tmp / "fake-mode").write_text("break")
+        r = self.run_task("1-first")
+        self.assertEqual(self.top_status("1-first"), "deferred", r.stdout + r.stderr)
+        self.assertIn("새로 깨뜨린 테스트", (self.tmp / "tasks/ATTENTION.md").read_text())
+        self.assertIn("이어서 하기", (self.tmp / "tasks/1-first/phase0.md").read_text())
+
+    def test_preexisting_failure_does_not_block(self):
+        (self.tmp / "broken").write_text("1")  # task 시작 전부터 깨져 있음
+        r = self.run_task("1-first")
+        self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)
+
+    def test_usage_limit_falls_back_to_other_model(self):
+        (self.tmp / "fake-mode").write_text("limit")
+        r = self.run_task("1-first")
+        self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)
+        calls = (self.tmp / "fake-calls.log").read_text().split()
+        self.assertIn("fallback-model", calls)
+        self.assertTrue(all(m["model"] == "fallback-model" for m in self.metrics() if m["type"] == "phase"))
+
+    def test_ab_components_off_on_odd_tasks(self):
+        sys.path.insert(0, str(self.tmp / "harness"))
+        try:
+            import importlib
+            import run as runmod
+            importlib.reload(runmod)
+            cfg = {"components": {"x": {"status": "trial", "ab": True}, "y": {"status": "trial", "ab": False},
+                                  "z": {"status": "removed"}}}
+            (self.tmp / "harness.json").write_text(json.dumps(cfg))
+            self.make_task("2-second", 1)
+            self.assertEqual(sorted(runmod.components_off("1-first")), ["x", "z"])
+            self.assertEqual(runmod.components_off("2-second"), ["z"])
+        finally:
+            sys.path.pop(0)
+
+
+if __name__ == "__main__":
+    unittest.main()
