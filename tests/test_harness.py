@@ -105,6 +105,13 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(self.top_status("1-first"), "deferred", r.stdout + r.stderr)
         self.assertIn("새로 깨뜨린 테스트", (self.tmp / "tasks/ATTENTION.md").read_text())
         self.assertIn("이어서 하기", (self.tmp / "tasks/1-first/phase0.md").read_text())
+        # 미완성 변경은 main 이 아니라 deferred 브랜치로
+        self.assertFalse((self.tmp / "broken").exists())
+        branches = subprocess.run(["git", "branch"], cwd=self.tmp, capture_output=True, text=True).stdout
+        self.assertIn("deferred/1-first", branches)
+        self.assertIn("* main", branches)
+        files = subprocess.run(["git", "show", "--stat", "deferred/1-first"], cwd=self.tmp, capture_output=True, text=True).stdout
+        self.assertIn("broken", files)
 
     def test_preexisting_failure_does_not_block(self):
         (self.tmp / "broken").write_text("1")  # task 시작 전부터 깨져 있음
@@ -133,6 +140,17 @@ class HarnessTest(unittest.TestCase):
             self.assertEqual(runmod.components_off("2-second"), ["z"])
         finally:
             sys.path.pop(0)
+
+
+class KillGateTest(unittest.TestCase):
+    def test_decide(self):
+        sys.path.insert(0, str(REPO / "harness"))
+        from killgate import DEFAULTS as k, decide
+        self.assertEqual(decide(1200, 0.12, 11, 14, k), "keep")
+        self.assertEqual(decide(1200, 0.08, 11, 14, k), "kill")
+        self.assertEqual(decide(1200, 0.12, 8, 15, k), "kill")
+        self.assertEqual(decide(300, None, None, 10, k), "wait")
+        self.assertEqual(decide(300, 0.2, 12, 28, k), "no-traffic")
 
 
 if __name__ == "__main__":

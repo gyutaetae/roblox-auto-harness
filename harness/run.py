@@ -300,6 +300,23 @@ def commit(msg: str) -> None:
         git("commit", "-q", "-m", msg)
 
 
+def park_wip(task_dir: str, n: int) -> str | None:
+    """미완성 코드 변경을 deferred/<task> 브랜치에 커밋해 두고 main 작업 트리는 마지막 커밋으로 되돌린다.
+    tasks/ 기록(상태·이어서 하기 메모)은 main 에 남긴다."""
+    if not git("status", "--porcelain", "--", ".", ":(exclude)tasks").stdout.strip():
+        return None
+    branch = f"deferred/{task_dir}"
+    cur = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    git("stash", "push", "-u", "-m", f"park-{task_dir}", "--", ".", ":(exclude)tasks")
+    git("branch", "-f", branch, cur)
+    git("checkout", "-q", branch)
+    git("stash", "pop", "-q")
+    git("add", "-A", "--", ".", ":(exclude)tasks")
+    git("commit", "-q", "-m", f"wip({task_dir}): phase {n} 미완성(미룸)")
+    git("checkout", "-q", cur)
+    return branch
+
+
 def run_task(task_dir: str) -> str:
     """'completed' | 'deferred'"""
     tdir = TASKS / task_dir
@@ -351,8 +368,10 @@ def run_task(task_dir: str) -> str:
         if retries[n] > max_retries:
             set_task_status(task_dir, "deferred", reason=reason[:300])
             record("task", task=task_dir, result="deferred", retries=sum(retries.values()), off=off)
-            attention(f"{task_dir} phase {n} 를 {max_retries}번 넘게 못 끝내 미룸 — {reason[:300]}")
-            commit(f"wip({task_dir}): deferred at phase {n}")
+            branch = park_wip(task_dir, n)
+            attention(f"{task_dir} phase {n} 를 {max_retries}번 넘게 못 끝내 미룸 — {reason[:300]}"
+                      + (f" (미완성 변경은 브랜치 {branch})" if branch else ""))
+            commit(f"chore({task_dir}): deferred at phase {n}")
             return "deferred"
         d = load(ipath)
         for p in d["phases"]:

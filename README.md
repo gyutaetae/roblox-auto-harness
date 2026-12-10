@@ -17,7 +17,9 @@ An autonomous dev loop for Roblox games on Claude Code. You write tasks; the age
 - **P5. 흔한 것을 만들지 않는다.** 판단 기준은 `docs/game.md` 한 장이다(판타지·MDA·기둥/반기둥·아트 규칙·장소 사전). 문서에 없는 걸 흔한 기본값으로 채우지 않는다.
 - **P6. 다음 일은 정해진 순서로 고른다.** 회귀 수리 → 사람 inbox → 미룬 task → 지표(D1·세션 시간·온보딩 이탈) → 아직 걸어 볼 수 없는 구역. 문서·리팩터는 스스로 만들지 않는다.
 - **P7. 코드는 Claude만 고친다.** Codex·Grok·Gemini는 읽기 전용으로 의견만 낸다. 여러 모델 회의는 게임 한 장 확정, 큰 갈림길, 위험한 결정 세 경우에만 연다.
-- **P8. 실측으로 살리고 뺀다.** 구성요소를 task마다 A/B로 켜고 꺼서 비교한다. 이득이 확인된 것만 남긴다.
+- **P8. 베끼지 않고 분해한다.** 인기 게임의 구조와 판단 이유는 공개 자료로 분해해서 가져온다. 이름·썸네일·그림·코드·소리는 가져오지 않는다.
+- **P9. 숫자로 살리고 접는다.** 게시한 게임은 14일 뒤 공식 분석 API로 킬 게이트(D1 ≥ 10%, 세션 ≥ 10분, 신규 1,000명)를 돌린다. 살린 게임만 주 1회 업데이트한다.
+- **P10. 실측으로 살리고 뺀다.** 구성요소를 task마다 A/B로 켜고 꺼서 비교한다. 이득이 확인된 것만 남긴다.
 
 ### 사람이 하는 일 — 세 가지
 
@@ -51,7 +53,7 @@ An autonomous dev loop for Roblox games on Claude Code. You write tasks; the age
 gh repo create my-game --template gyutaetae/roblox-auto-harness --private --clone
 cd my-game/roblox && rokit install && cd ..
 cp .mcp.json.example .mcp.json          # Studio MCP
-python3 -m unittest discover -s tests   # 러너 시험(가짜 claude, 5개)
+python3 -m unittest discover -s tests   # 러너 시험(가짜 claude)
 ```
 `harness.json`에서 `project`, 모델, 계정, 배포 키 파일 위치를 고친다. 키는 저장소 밖(`~/.config/...`)에 둔다.
 </details>
@@ -81,6 +83,7 @@ touch tasks/STOP                  # 멈추기(지우면 다시 돈다)
 | 러너 | [`harness/run.py`](harness/run.py) · [`loop.sh`](harness/loop.sh) | 큐, phase 실행, 게이트, 한도 대기, 미루기, 다음 일, 실측 |
 | 다른 모델 | [`harness/ask.py`](harness/ask.py) | Codex·Grok·Gemini·두 번째 Claude 계정에 읽기 전용으로 묻기(실패해도 안 막음) |
 | 배포 | [`harness/publish.py`](harness/publish.py) | rojo build → Open Cloud Saved/Published |
+| 지표 | [`harness/killgate.py`](harness/killgate.py) · [`roblox_api.py`](harness/roblox_api.py) | 내 게임 킬 게이트(공식 분석 API) · 남의 게임 공개 숫자(동접·방문·좋아요율·패스 가격) |
 | 에이전트 | [**tech-critic-lead**](.claude/agents/tech-critic-lead.md) | 계획 검토 + 위험한 diff 리뷰(서버 권위·저장·로벅스·게이트 무결성) |
 | | [**creative-director**](.claude/agents/creative-director.md) | 게임 한 장 지킴이. 두 번째 계정의 Opus로 돌려 사용량을 나눈다 |
 | 스킬 | [**plan-and-build**](.claude/skills/plan-and-build/SKILL.md) | 목표 → task·phase 파일(헤드리스) |
@@ -90,7 +93,9 @@ touch tasks/STOP                  # 멈추기(지우면 다시 돈다)
 | | [**greybox**](.claude/skills/greybox/SKILL.md) | 회색 블록으로 크기·동선·랜드마크 먼저 걸어 보기 |
 | | [**autoplaytest**](.claude/skills/autoplaytest/SKILL.md) | Studio MCP 자동 플레이테스트 + 화면 판정 |
 | | [**roblox-testing**](.claude/skills/roblox-testing/SKILL.md) | Lune 테스트 규칙 |
-| 문서 틀 | [`game.md`](docs/templates/game.md) · [`decision-card.md`](docs/templates/decision-card.md) | 게임 한 장, 결정 카드 |
+| | [**teardown**](.claude/skills/teardown/SKILL.md) | 인기 게임 합법 분해 → `docs/refs/teardowns/` |
+| | [**mashup-scout**](.claude/skills/mashup-scout/SKILL.md) | 유행 게임 두 개 섞기 후보 점수 → MVP 묶음 3~5개 |
+| 문서 틀 | [`game.md`](docs/templates/game.md) · [`decision-card.md`](docs/templates/decision-card.md) · [`teardown.md`](docs/templates/teardown.md) | 게임 한 장, 결정 카드, 분해 |
 
 ## 실측 규칙
 
