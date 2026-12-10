@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """다른 모델에게 읽기 전용으로 묻는다 — 교차 검증·회의·화면 판정용. 코드는 절대 고치지 않게 부른다.
 
-  python3 harness/ask.py <codex|grok|gemini|second> [--component 이름] [--image 파일 ...] [-f 프롬프트파일 | "프롬프트"]
+  python3 harness/ask.py <codex|grok|gemini|second> [--model 모델] [--component 이름] [--image 파일 ...] [-f 프롬프트파일 | "프롬프트"]
 
 - second = Claude 두 번째 계정(harness.json accounts.second, Opus 한 모델·한 역할만).
 - 실패해도 막지 않는다: 답 대신 `(unavailable: 이유)` 를 찍고 exit 0 — 부른 쪽은 그 목소리 없이 계속한다.
@@ -25,8 +25,16 @@ READ_ONLY = ("\n\n[규칙] 너는 검토자다. 파일을 고치거나 명령으
              "근거(파일·줄·화면)를 대고, 모르면 모른다고 적어라.")
 
 
-def build(who: str, prompt: str, images: list[str]) -> tuple[list[str], dict, str | None]:
+def build(who: str, prompt: str, images: list[str], model: str = "") -> tuple[list[str], dict, str | None]:
     cfg = config()
+    if model:
+        if who == "second":
+            cfg.setdefault("accounts", {}).setdefault("second", {})["model"] = model
+        elif who == "codex":
+            c = list(cfg["external"]["codex"]["cmd"])
+            cfg["external"]["codex"]["cmd"] = (c[: c.index("-m") + 1] + [model] + c[c.index("-m") + 2:]) if "-m" in c else c + ["-m", model]
+        else:
+            cfg["external"][who]["model"] = model
     env = dict(os.environ)
     out_file = None
     if images:
@@ -62,19 +70,21 @@ def main() -> None:
         print(__doc__)
         sys.exit(2)
     who, rest = args[0], args[1:]
-    images, component, prompt = [], "", ""
+    images, component, prompt, model = [], "", "", ""
     i = 0
     while i < len(rest):
         a = rest[i]
         if a == "--image":
             images.append(rest[i + 1]); i += 2
+        elif a == "--model":
+            model = rest[i + 1]; i += 2
         elif a == "--component":
             component = rest[i + 1]; i += 2
         elif a == "-f":
             prompt = Path(rest[i + 1]).read_text(encoding="utf-8"); i += 2
         else:
             prompt = (prompt + " " + a).strip(); i += 1
-    cmd, env, out_file = build(who, prompt + READ_ONLY, images)
+    cmd, env, out_file = build(who, prompt + READ_ONLY, images, model)
     t0 = time.time()
     try:
         r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
@@ -84,7 +94,7 @@ def main() -> None:
             text = f"(unavailable: rc={r.returncode} {(r.stderr or r.stdout).strip()[-300:]})"
     except (OSError, subprocess.TimeoutExpired) as e:
         ok, text = False, f"(unavailable: {type(e).__name__} {e})"[:400]
-    record("ask", who=who, component=component, ok=ok, seconds=round(time.time() - t0))
+    record("ask", who=who, model=model, component=component, ok=ok, seconds=round(time.time() - t0))
     print(text.strip())
 
 

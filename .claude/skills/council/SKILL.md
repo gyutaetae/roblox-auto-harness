@@ -18,7 +18,7 @@ description: 여러 회사 모델이 따로 의견을 내고 Claude 가 종합�
 F=.harness/scratch/council-<주제>.md
 python3 harness/ask.py codex  --component council -f <(cat $F; echo; echo "역할: 회의론자 — 전제를 의심하고 가장 단순한 대안을 내라") > .harness/scratch/c-codex.txt &
 python3 harness/ask.py grok   --component council -f <(cat $F; echo; echo "역할: 실용가 — 1인 로블록스 개발자가 빨리 출시하고 플레이어가 바로 느끼는 쪽") > .harness/scratch/c-grok.txt &
-python3 harness/ask.py gemini --component council -f <(cat $F; echo; echo "역할: 비평가 — 실패 방식·예외·숨은 비용") > .harness/scratch/c-gemini.txt &
+python3 harness/ask.py gemini --model gemini-4-carbon-high --component council -f <(cat $F; echo; echo "역할: 비평가 — 실패 방식·예외·숨은 비용") > .harness/scratch/c-gemini.txt &
 wait
 ```
 각 목소리에 요구하는 답 모양: 입장(1~2문장) · 이유 3개 · 가장 큰 위험 · 남들이 놓칠 한 가지 — 300단어 이내.

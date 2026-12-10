@@ -18,7 +18,7 @@
   "external": {
     "codex": { "cmd": ["codex", "exec", "--skip-git-repo-check", "-s", "read-only", "-m", "gpt-6.2-sol"] },
     "grok": { "cmd": ["grok", "-p"], "model": "grok-4.7" },
-    "gemini": { "cmd": ["agy", "--mode", "plan"], "model": "" }
+    "gemini": { "cmd": ["agy", "--mode", "plan"], "model": "gemini-4-neon-high", "council_model": "gemini-4-carbon-high", "fast_model": "gemini-4-hydrogen-high" }
   },
 
   "phase": { "timeout_sec": 3600, "max_retries": 3 },
