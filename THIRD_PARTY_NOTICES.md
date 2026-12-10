@@ -2,7 +2,7 @@
 
 이 저장소의 일부는 아래 MIT 프로젝트를 바탕으로 다시 썼다.
 
-## greatSumini/cc-system
+## greatSumini/cc-system (현재 greatSumini/skills — 러너가 있던 커밋 17179bd: https://github.com/greatSumini/skills/tree/17179bd0fff9ef3d5cec51322b11411f48051760)
 
 사용한 곳: harness/run.py(phase 러너 구조), .claude/agents/tech-critic-lead.md(판정 틀), .claude/skills/experience-storytelling(워크숍 규칙)
 
