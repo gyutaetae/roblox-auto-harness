@@ -11,7 +11,8 @@ description: 큐가 비었을 때 다음 할 일 하나를 고른다(헤드리�
 3. **막힌 것** — `tasks/ATTENTION.md` 의 미룬 task 중 이제 풀 수 있는 것(원인이 사라졌거나 더 작게 쪼갤 수 있음).
 4. **살린 게임의 주간 업데이트** — `game.json` 의 judge 가 keep 인 게임 중 마지막 업데이트가 7일 넘은 것(작게 하나). 게시 14일이 지났는데 판정이 없거나 7일 지난 게임은 먼저 `python3 harness/judge.py <slug>`(공식 벤치마크 비교). hold 면 가장 처지는 지표 하나를 고치는 task, kill 이면 그 게임을 `archive/` 로 옮기는 task.
 5. **데이터** — `docs/metrics.md`(있으면: D1, 평균 세션 시간, 온보딩 퍼널에서 가장 많이 빠지는 단계)의 가장 나쁜 숫자를 고치는 일. 순서: D1·세션 시간 → D7 → 전환.
-6. **새 묶음** — 진행 중인 MVP 가 없고 묶음 판정이 끝났으면 `mashup-scout` 로 다음 묶음.
+6. **새 묶음** — 진행 중인 MVP 가 없고 묶음 판정이 끝났으면 `python3 harness/candidates.py pick` 으로 후보 풀에서 묶음을 골라 게임마다 MVP task(source=batch).
+6-1. **후보 풀 채우기** — `python3 harness/candidates.py status` 가 목표(harness.json scout.pool_target)보다 적으면 `mashup-scout` §후보 풀 task 하나(source=scout, game "refs", model = harness.json models.scout, 한 번에 scout.per_task 개).
 7. **게임 한 장** — `games/<game>/game.md` 의 구역·기둥 중 아직 걸어 볼 수 없는 것 하나. 새 구역이면 먼저 그레이박스(`greybox` 스킬).
 8. 그 밖엔 만들지 않는다: 문서 정리·리팩터·하네스 개선은 사람이 inbox 에 적은 경우만.
 
@@ -23,6 +24,6 @@ description: 큐가 비었을 때 다음 할 일 하나를 고른다(헤드리�
 ## 결과
 `tasks/next.json`:
 ```json
-{ "source": "repair|inbox|attention|weekly|metrics|batch|game", "goal": "한 문장", "why": "어느 근거(파일·숫자)", "done_when_hint": ["…"], "risk": "low|high" }
+{ "source": "repair|inbox|attention|weekly|metrics|batch|scout|game", "goal": "한 문장", "why": "어느 근거(파일·숫자)", "done_when_hint": ["…"], "risk": "low|high" }
 ```
 고를 것이 없으면 파일을 만들지 말고 이유만 출력한다 — 러너가 쉰다.

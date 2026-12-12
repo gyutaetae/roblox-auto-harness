@@ -14,7 +14,7 @@
 {
   "project": "<harness.json project>",
   "task": "gate-greybox",
-  "game": "<games/ 의 slug | packages>",
+  "game": "<games/ 의 slug | packages | refs>",
   "goal": "한 문장 — 플레이어가 무엇을 느끼게 되나",
   "pillar": "games/<game>/game.md 의 어느 기둥",
   "done_when": [

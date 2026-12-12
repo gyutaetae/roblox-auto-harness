@@ -81,3 +81,22 @@ description: 유행하는 게임 두 개의 구조를 섞은 새 게임 후보�
 - 광고로 들어온 플레이어는 D1 을 낮춘다는 보고가 있다. 판정 기간에는 광고를 켜지 않거나, 켰으면 batch 파일에 적어 둔다.
 
 출처: Naavik "Predicting the next big hits on Roblox"(remix model), Roblox Discovery FAQ·2026-06 추천 신호 발표, DevForum 저품질·클론 노출 감점(2024-12), Steal a Brainrot 아류 소송 보도(2026-03).
+
+## 8. 후보 풀 — 사람 없이 계속 채운다
+- 풀은 `docs/refs/candidates.jsonl` 한 곳뿐이다. 넣고 빼는 일은 `harness/candidates.py` 만 한다(손으로 고치지 않는다).
+- 풀이 목표(`harness.json` scout.pool_target, 기본 100)보다 작으면 next-task 가 채우기 task 를 만든다. task 하나에 `scout.per_task` 개(기본 10)씩 만들고, 모델은 `models.scout`(기본 Fable)를 쓴다.
+- 채우는 순서
+  1. `roblox_api.py chart top-trending`·`up-and-coming` 을 읽는다.
+  2. 자격(§1)을 통과한 원작을 고르고 teardown 한다. 이미 있는 teardown 은 다시 쓴다.
+  3. "몸통 + 부품 하나" 짝을 많이 만든다.
+  4. 관문 6개를 확인한다. G4(이미 있는가)는 `ask.py grok` 으로 같은 조합을 검색한다.
+  5. 점수를 매기고 예측을 적는다.
+  6. 후보마다 JSON 을 만들어 `python3 harness/candidates.py add <파일>` 로 넣는다.
+- `add` 가 코드로 막는 것
+  - 관문 하나라도 pass 가 아니거나 근거가 없는 것
+  - `ip_free` 가 아닌 것(원작 IP·브랜드·캐릭터·밈 금지 — 우리는 처음부터 만든다)
+  - 몸통과 부품이 같은 원작인 것
+  - 이미 있는 원작 조합
+  - 동사·쌓이는 것·부품이 이미 있는 후보와 같은 것(스팸 규정 위험)
+- 탈락한 후보는 이유를 고쳐 다시 넣거나 버린다. 관문을 느슨하게 적어 통과시키지 않는다.
+- `pick` 은 아직 안 쓴 후보를 점수 순으로 고르되, 한 묶음 안에서 부품 종류와 몸통 동사가 겹치지 않게 고른다.

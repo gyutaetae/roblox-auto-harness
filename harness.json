@@ -6,7 +6,8 @@
     "plan": "claude-fable-5-2",
     "check": "claude-opus-5-5",
     "next_task": "claude-opus-5-5",
-    "fallback": "claude-opus-5-5"
+    "fallback": "claude-opus-5-5",
+    "scout": "claude-fable-5-2"
   },
   "accounts": {
     "main": {
@@ -115,5 +116,10 @@
       "ForwardD1Retention",
       "AverageSessionLengthMinutes"
     ]
+  },
+  "scout": {
+    "pool_target": 100,
+    "batch_size": 4,
+    "per_task": 10
   }
 }

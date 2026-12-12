@@ -146,7 +146,7 @@ LIVE = ("building", "live", "kept")  # 접은(killed)·보관(archived) 게임�
 def task_game(task_dir: str) -> str:
     """task 의 game 필드. 없거나 games/ 에 없는 게임이면 오류 — 다른 게임에 잘못 고치고 배포하는 것을 막는 안전장치."""
     g = (load(TASKS / task_dir / "index.json", {}) or {}).get("game")
-    if g == "packages" or (g and (GAMES / g / "game.json").exists()):
+    if g in ("packages", "refs") or (g and (GAMES / g / "game.json").exists()):
         return g
     raise SystemExit(f"{task_dir}: index.json 에 game 이 없거나 games/{g}/game.json 이 없음")
 
@@ -165,7 +165,7 @@ def changed_paths(task_dir: Path) -> list[str]:
 def scope_violation(game: str, task_dir: Path) -> str | None:
     """game task 는 자기 게임 폴더(+tasks·decisions·docs)만, packages task 는 packages 만 고친다."""
     allowed = ("tasks/", "decisions/", "docs/refs/")
-    own = "packages/" if game == "packages" else f"games/{game}/"
+    own = {"packages": "packages/", "refs": "docs/refs/"}.get(game, f"games/{game}/")
     bad = [p for p in changed_paths(task_dir) if not p.startswith(own) and not p.startswith(allowed)]
     return ("범위 밖 수정(" + own + " 밖): " + ", ".join(bad[:6])) if bad else None
 
@@ -187,7 +187,7 @@ def failing_tests(game: str = "example") -> set[str] | None:
 
 def gate_games(game: str) -> list[str]:
     """packages 를 고치면 살아 있는 모든 게임을 다시 검사한다."""
-    return live_games() if game == "packages" else [game]
+    return live_games() if game == "packages" else [] if game == "refs" else [game]
 
 
 def all_failing(game: str) -> set[str] | None:
@@ -332,8 +332,10 @@ PREAMBLE = """당신은 {project} 의 개발자다. 아래 phase 하나만 한�
 
 def preamble(task_dir: str, off: list[str]) -> str:
     game = task_game(task_dir)
-    where = ("이 task 의 게임: " + (f"games/{game}/ — 이 폴더만 고친다(다른 게임·packages/ 수정은 러너가 막는다). 기준 문서는 games/{game}/game.md.\n"
-             if game != "packages" else "packages/(공용) — 살아 있는 모든 게임의 테스트로 다시 검사된다. 저장 데이터 형식은 예전 것과 호환되게.\n"))
+    where = "이 task 의 게임: " + {
+        "packages": "packages/(공용) — 살아 있는 모든 게임의 테스트로 다시 검사된다. 저장 데이터 형식은 예전 것과 호환되게.\n",
+        "refs": "docs/refs/(조사·후보) — 이 폴더만 고친다. 게임 코드는 만지지 않는다.\n",
+    }.get(game, f"games/{game}/ — 이 폴더만 고친다(다른 게임·packages/ 수정은 러너가 막는다). 기준 문서는 games/{game}/game.md.\n")
     vmc = ""
     vflag = config().get("vmc", {}).get("enabled", "auto")
     if vflag is True or (vflag == "auto" and subprocess.run(["sh", "-c", "command -v vmc-harness"], capture_output=True).returncode == 0):
@@ -500,8 +502,8 @@ def after_task(task_dir: str) -> None:
     if cfg.get("auto_published") and idx.get("playtest") == "pass":
         kind = "published"
     game = task_game(task_dir)
-    if game == "packages":
-        return  # 공용 코드는 각 게임의 다음 task 에서 배포된다
+    if game in ("packages", "refs"):
+        return  # 공용 코드·조사 문서는 배포하지 않는다
     rc, out = sh(f"python3 harness/publish.py --game {game} --{kind}", 600)
     log(f"  배포({kind}): " + out.strip().splitlines()[-1][:200] if out.strip() else f"  배포({kind}) rc={rc}")
 

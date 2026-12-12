@@ -174,3 +174,27 @@ class JudgeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CandidatesTest(unittest.TestCase):
+    def cand(self, i, bg, pg, t, verb, ok=True, ip=True):
+        return {"id": i, "hook": "심어서 모으는데 밤에 털린다", "body": {"game": bg, "verb": verb, "stack": "coins"},
+                "part": {"game": pg, "type": t, "what": "x"},
+                "gates": {g: {"pass": ok, "evidence": "근거 문장이 있다"} for g in ("G1", "G2", "G3", "G4", "G5", "G6")},
+                "score": {"d1": 3, "social": 2, "ladder": 2, "show": 1, "novel": 1, "cheap": 1},
+                "prediction": {"vs_benchmark": "above", "why": "시계", "first_death": "지루"}, "ip_free": ip}
+
+    def test_gates_ip_duplicates_and_batch_diversity(self):
+        sys.path.insert(0, str(REPO / "harness"))
+        from candidates import check, pick
+        a = self.cand("a", "A", "B", "tension", "plant")
+        self.assertEqual(check(a, []), [])
+        self.assertTrue(check(self.cand("b", "C", "D", "clock", "dig", ok=False), []))
+        self.assertTrue(check(self.cand("c", "C", "D", "clock", "dig", ip=False), []))
+        self.assertTrue(check(self.cand("d", "A", "B", "tension", "dig"), [a]))   # 같은 원작 조합
+        self.assertTrue(check(self.cand("e", "A", "A", "clock", "dig"), []))      # 같은 원작
+        pool = [a, self.cand("f", "C", "D", "tension", "dig"), self.cand("g", "E", "F", "clock", "fish"),
+                self.cand("h", "G", "H", "social", "plant"), self.cand("i", "I", "J", "social", "mine")]
+        got = pick(pool, 4)
+        self.assertEqual(len({c["part"]["type"] for c in got}), 3)
+        self.assertEqual(len({c["body"]["verb"] for c in got}), len(got))
