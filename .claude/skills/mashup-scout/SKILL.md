@@ -69,7 +69,7 @@ description: 유행하는 게임 두 개의 구조를 섞은 새 게임 후보�
 - **한 묶음 안에서는 `시계`·`긴장`·`남` 부품이 서로 달라야 한다.** 무엇이 먹히는지 배우려는 실험이고, 비슷한 게임을 여러 개 올리면 스팸 규정에 걸린다.
 - 결과물
   - `docs/refs/batches/<YYYY-MM-DD>.md`: 후보, 관문 결과, 점수, 예측, 회의 요약, 고른 것
-  - 고른 게임마다 `games/<slug>/`: `games/example` 을 복사하고, game.md 초안에 가설을 표시
+  - 고른 게임마다 `python3 harness/new_game.py <slug>`(폴더 + Roblox 경험 + 배포 키 권한) 뒤 첫 phase 로 `game-draft`
   - 결정 카드 하나(묶음 확인용). 추천값으로 먼저 진행한다.
 
 ## 7. 판정 뒤

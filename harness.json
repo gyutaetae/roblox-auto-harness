@@ -121,5 +121,9 @@
     "pool_target": 100,
     "batch_size": 4,
     "per_task": 10
+  },
+  "browser": {
+    "cmd": [],
+    "key_name": ""
   }
 }

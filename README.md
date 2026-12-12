@@ -24,16 +24,16 @@ An autonomous dev loop for Roblox games on Claude Code. You write tasks; the age
 
 ### 사람이 하는 일 — 세 가지
 
-1. **처음 한 번**: 체험 스토리텔링 인터뷰에 답해서 게임 한 장을 만든다.
+1. **(선택) 살아남은 게임만 인터뷰**: 판정에서 살아남은 게임이 생기면 결정 카드로 묻는다. 답하지 않으면 지표로만 계속 키운다.
 2. **결정 카드에 답한다**: 언제든, 비동기로. 답이 없으면 기한이 지난 뒤 추천값으로 확정된다.
 3. **구역이 끝나면 걸어 본다**: 그레이박스나 완성 구역을 직접 걸어 보고 카드에 답한다.
 
 ## 흐름
 
 ```
-[사람] 체험 스토리텔링 ──▶ games/<game>/game.md
-[자동+회의] 판타지·기둥·아트 규칙 확정안 ──▶ [사람] 결정 카드
-[자동] 첫 구역 그레이박스 ──▶ [사람] 걸어 보기(비동기)
+[자동] 차트 → 원작 분해 → 섞기 후보 풀(100개, 관문 6개) → 묶음 3~4개
+[자동] 게임마다 경험 생성(Aside) → 게임 한 장 자동 작성(game-draft) → MVP
+[자동] 14일 뒤 공식 벤치마크 판정 → 살림·보류·접음 ──▶ [사람·선택] 살린 게임 인터뷰
 ──────────── 자율 루프 harness/loop.sh ────────────
  다음 할 일 고르기 → 계획(완료 조건, CTO·크리에이티브 디렉터 검토)
  → 구현(phase마다 새 세션) → 러너 게이트 → (위험하면) 교차 리뷰
@@ -65,7 +65,7 @@ python3 -m unittest discover -s tests   # 러너 시험(가짜 claude)
 `harness/`, `.claude/`, `prompts/`, `docs/templates/`, `CLAUDE.md`, `harness.json`을 복사하고, `harness.json`의 `gate` 명령을 그 프로젝트의 린트·빌드·테스트로 바꾼다. 테스트 러너는 실패할 때 `FAIL <이름>` 줄을 찍어야 한다.
 </details>
 
-그다음 Claude Code에서 **"체험 스토리텔링 해 줘"** → `games/<game>/game.md`가 생긴다.
+그다음 루프를 켜면 후보 풀부터 스스로 채운다. 사람 인터뷰는 필요 없다.
 
 ## 매일 쓰는 명령
 
@@ -83,6 +83,7 @@ touch tasks/STOP                  # 멈추기(지우면 다시 돈다)
 |---|---|---|
 | 러너 | [`harness/run.py`](harness/run.py) · [`loop.sh`](harness/loop.sh) | 큐, phase 실행, 게이트, 한도 대기, 미루기, 다음 일, 실측 |
 | 다른 모델 | [`harness/ask.py`](harness/ask.py) | Codex·Grok·Gemini·두 번째 Claude 계정에 읽기 전용으로 묻기(실패해도 안 막음) |
+| 새 게임 | [`harness/new_game.py`](harness/new_game.py) | 게임 폴더 + 브라우저 에이전트(예: Aside)로 비공개 경험 생성·배포 키 권한 추가 |
 | 배포 | [`harness/publish.py`](harness/publish.py) | rojo build → Open Cloud Saved/Published |
 | 후보 | [`harness/candidates.py`](harness/candidates.py) | 섞기 후보 풀 — 관문·IP·중복·묶음 다양성을 코드로 검사 |
 | 지표 | [`harness/judge.py`](harness/judge.py) · [`roblox_api.py`](harness/roblox_api.py) | 내 게임 살림/접음(공식 분석·벤치마크 API) · 남의 게임 공개 숫자(동접·방문·좋아요율·패스 가격) |
@@ -90,7 +91,8 @@ touch tasks/STOP                  # 멈추기(지우면 다시 돈다)
 | | [**creative-director**](.claude/agents/creative-director.md) | 게임 한 장 지킴이. 두 번째 계정의 Opus로 돌려 사용량을 나눈다 |
 | 스킬 | [**plan-and-build**](.claude/skills/plan-and-build/SKILL.md) | 목표 → task·phase 파일(헤드리스) |
 | | [**next-task**](.claude/skills/next-task/SKILL.md) | 큐가 비면 다음 일 하나 고르기 |
-| | [**experience-storytelling**](.claude/skills/experience-storytelling/SKILL.md) | 사람 인터뷰 → 게임 한 장 |
+| | [**game-draft**](.claude/skills/game-draft/SKILL.md) | 근거만으로 게임 한 장 자동 작성(가설 표시) |
+| | [**experience-storytelling**](.claude/skills/experience-storytelling/SKILL.md) | (선택) 살아남은 게임만 사람 인터뷰 |
 | | [**council**](.claude/skills/council/SKILL.md) | 여러 회사 모델 회의(세 경우에만) |
 | | [**greybox**](.claude/skills/greybox/SKILL.md) | 회색 블록으로 크기·동선·랜드마크 먼저 걸어 보기 |
 | | [**autoplaytest**](.claude/skills/autoplaytest/SKILL.md) | Studio MCP 자동 플레이테스트 + 화면 판정 |
