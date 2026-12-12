@@ -8,7 +8,7 @@ description: 목표 하나를 task·phase 파일로 만든다(헤드리스). 러
 사람에게 묻지 않는다. 기술 결정은 tech-critic-lead 와, 게임 결정은 creative-director 와 정하고, 사람이 정할 취향·범위는 결정 카드로 뺀다.
 
 ## 순서
-1. **읽기** — `docs/game.md` 전체(한 장이다), `tasks/index.json` 최근 5개, 목표와 관련된 `roblox/src` 만, `docs/refs/teardowns/index.json` 에서 관련 레퍼런스(있으면 그 분해 문서의 "가져올 구조"). 게임 구조를 정하는 task 인데 관련 분해가 없으면 첫 phase 를 `teardown` 으로. 레퍼런스가 필요하면 `docs/refs/` 를 먼저 보고, 없으면 짧게 조사해 `docs/refs/<주제>.md` 로 남긴다(조사는 `python3 harness/ask.py grok "<질문>"` 으로 맡겨도 된다).
+1. **읽기** — `games/<game>/game.md` 전체(한 장이다), `tasks/index.json` 최근 5개, 목표와 관련된 `games/<game>/src` 만, `docs/refs/teardowns/index.json` 에서 관련 레퍼런스(있으면 그 분해 문서의 "가져올 구조"). 게임 구조를 정하는 task 인데 관련 분해가 없으면 첫 phase 를 `teardown` 으로. 레퍼런스가 필요하면 `docs/refs/` 를 먼저 보고, 없으면 짧게 조사해 `docs/refs/<주제>.md` 로 남긴다(조사는 `python3 harness/ask.py grok "<질문>"` 으로 맡겨도 된다).
 2. **초안** — 목표 한 문장, 이어지는 기둥, 완료 조건 1~3개(기계 확인 가능), phase 2~6개. 형식은 `prompts/task-create.md`.
 3. **CTO 검토** — `Agent(subagent_type="tech-critic-lead")` 에 초안을 넘긴다. '수정 요구'면 고쳐서 한 번 더. 두 번째도 거부면 task 를 만들지 말고 `tasks/next.json` 이유와 함께 끝낸다.
 4. **게임 검토** — `python3 harness/ask.py second --component creative-director -f <초안 파일>` (`.claude/agents/creative-director.md` 의 내용을 프롬프트 앞에 붙인다). 반려면 지목된 것만 고친다. 꺼진 구성요소(러너 안내 참조)면 이 단계를 건너뛴다.

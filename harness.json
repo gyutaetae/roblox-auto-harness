@@ -56,11 +56,11 @@
   },
   "gate": {
     "commands": [
-      "cd roblox && selene src tests",
-      "cd roblox && stylua --check src tests",
-      "cd roblox && rojo build default.project.json -o ../.harness/cache/gate.rbxl"
+      "selene games/{game} packages",
+      "stylua --check games/{game} packages",
+      "rojo build games/{game}/default.project.json -o .harness/cache/{game}.rbxl"
     ],
-    "tests": "cd roblox && lune run tests/run.luau",
+    "tests": "lune run packages/testkit/run.luau games/{game}/tests packages",
     "timeout_sec": 900
   },
   "loop": {
@@ -106,11 +106,14 @@
       "ab": false
     }
   },
-  "killgate": {
+  "judge": {
     "days": 14,
     "extend_days": 28,
-    "min_new_users": 1000,
-    "d1": 0.1,
-    "session_min": 10
+    "benchmark": "BENCHMARK_TYPE_GENRE",
+    "percentile": 50,
+    "metrics": [
+      "ForwardD1Retention",
+      "AverageSessionLengthMinutes"
+    ]
   }
 }

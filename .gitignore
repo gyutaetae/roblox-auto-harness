@@ -10,3 +10,4 @@ roblox/build/
 __pycache__/
 *.rbxl
 *.rbxlx
+tasks/*/.start-commit

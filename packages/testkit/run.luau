@@ -1,10 +1,12 @@
 --!strict
--- Lune 테스트 러너: tests/**/*.spec.luau 를 찾아 돌린다. roblox/ 폴더에서 `lune run tests/run.luau [--only <부분 이름>]`.
+-- Lune 테스트 러너(모든 게임 공용). 저장소 맨 위에서:
+--   lune run packages/testkit/run.luau <폴더> [<폴더> ...] [--only <부분 이름>]
+--   예) lune run packages/testkit/run.luau games/example/tests packages
 -- spec 모양: return function(t) t.test("이름", function() t.expect(a).toBe(b) end) end
 -- 실행한 테스트가 0개면 실패(exit 1) — 빈 통과를 막는다.
 local fs = require("@lune/fs")
 local process = require("@lune/process")
-local expect = require("./lib/expect")
+local expect = require("./expect")
 
 export type T = {
 	test: (name: string, fn: () -> ()) -> (),
@@ -13,11 +15,19 @@ export type T = {
 }
 
 local only: string? = nil
+local dirs: { string } = {}
+local skipNext = false
 for i, arg in process.args do
-	if arg == "--only" then
+	if skipNext then
+		skipNext = false
+	elseif arg == "--only" then
 		only = process.args[i + 1]
+		skipNext = true
+	else
+		table.insert(dirs, (string.gsub(arg, "/$", "")))
 	end
 end
+assert(#dirs > 0, "테스트 폴더를 하나 이상 넘겨라")
 
 local function findSpecs(dir: string, out: { string })
 	local names = fs.readDir(dir)
@@ -33,15 +43,19 @@ local function findSpecs(dir: string, out: { string })
 end
 
 local specs: { string } = {}
-findSpecs("tests", specs)
+for _, dir in dirs do
+	if fs.isDir(dir) then
+		findSpecs(dir, specs)
+	end
+end
 
 local passed, skipped = 0, 0
 local failures: { string } = {}
 
 for _, path in specs do
-	-- "tests/a/b.spec.luau" → "./a/b.spec" (이 파일 기준 상대 경로)
-	local rel = "./" .. string.sub(path, #"tests/" + 1, -#".luau" - 1)
-	local label = string.sub(path, #"tests/" + 1)
+	-- 저장소 기준 "games/x/tests/a.spec.luau" → 이 파일(packages/testkit) 기준 "../../games/x/tests/a.spec"
+	local rel = "../../" .. string.sub(path, 1, -#".luau" - 1)
+	local label = path
 	local t: T = {
 		expect = expect,
 		test = function(name: string, fn: () -> ())

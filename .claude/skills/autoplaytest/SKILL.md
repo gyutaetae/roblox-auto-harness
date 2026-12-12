@@ -26,7 +26,7 @@ description: 공식 Roblox Studio MCP 로 플레이테스트를 자동으로 돌
 3. 스크린샷을 `.harness/playtest/<task>/` 에 저장.
 4. 콘솔 오류 수집 → 플레이 정지.
 5. 숫자 판정(기대와 비교)은 직접 한다.
-6. 화면 판정은 다른 회사 모델에게: `python3 harness/ask.py gemini --component gemini-judge --image <png...> "docs/game.md 의 아트 규칙·장소 사전과 비교해 위반·어색함(떠 있는 물체, 크기 안 맞음, 흔한 에셋 느낌)을 장마다 1~3줄. 마지막 줄에 판정: 통과|위반"`. 꺼진 구성요소면 건너뛴다. 사용 불가면 Claude 가 직접 보고 판정하되 `"judge": "self"` 로 적는다.
+6. 화면 판정은 다른 회사 모델에게: `python3 harness/ask.py gemini --component gemini-judge --image <png...> "games/<game>/game.md 의 아트 규칙·장소 사전과 비교해 위반·어색함(떠 있는 물체, 크기 안 맞음, 흔한 에셋 느낌)을 장마다 1~3줄. 마지막 줄에 판정: 통과|위반"`. 꺼진 구성요소면 건너뛴다. 사용 불가면 Claude 가 직접 보고 판정하되 `"judge": "self"` 로 적는다.
 7. 결과를 `.harness/playtest/<task>/result.json` 에 남기고 task index 의 `playtest` 를 `pass|fail|skipped` 로.
 
 ## 판정 원칙

@@ -137,10 +137,43 @@ def components_off(task_dir: str) -> list[str]:
     return [k for k, v in comps.items() if v.get("status") == "removed" or (v.get("status") == "trial" and v.get("ab") and odd)]
 
 
+# ---------------------------------------------------------------- 게임(여러 게임 관리)
+
+GAMES = ROOT / "games"
+LIVE = ("building", "live", "kept")  # 접은(killed)·보관(archived) 게임은 검사·탐색에서 뺀다
+
+
+def task_game(task_dir: str) -> str:
+    """task 의 game 필드. 없거나 games/ 에 없는 게임이면 오류 — 다른 게임에 잘못 고치고 배포하는 것을 막는 안전장치."""
+    g = (load(TASKS / task_dir / "index.json", {}) or {}).get("game")
+    if g == "packages" or (g and (GAMES / g / "game.json").exists()):
+        return g
+    raise SystemExit(f"{task_dir}: index.json 에 game 이 없거나 games/{g}/game.json 이 없음")
+
+
+def live_games() -> list[str]:
+    return sorted(p.parent.name for p in GAMES.glob("*/game.json") if (load(p, {}) or {}).get("status") in LIVE)
+
+
+def changed_paths(task_dir: Path) -> list[str]:
+    start = (task_dir / ".start-commit").read_text().strip() if (task_dir / ".start-commit").exists() else "HEAD"
+    tracked = git("diff", "--name-only", start).stdout.split()
+    untracked = git("ls-files", "--others", "--exclude-standard").stdout.split()
+    return sorted(set(tracked + untracked))
+
+
+def scope_violation(game: str, task_dir: Path) -> str | None:
+    """game task 는 자기 게임 폴더(+tasks·decisions·docs)만, packages task 는 packages 만 고친다."""
+    allowed = ("tasks/", "decisions/", "docs/refs/")
+    own = "packages/" if game == "packages" else f"games/{game}/"
+    bad = [p for p in changed_paths(task_dir) if not p.startswith(own) and not p.startswith(allowed)]
+    return ("범위 밖 수정(" + own + " 밖): " + ", ".join(bad[:6])) if bad else None
+
+
 # ---------------------------------------------------------------- 게이트(러너가 완료를 판정)
 
-def failing_tests() -> set[str] | None:
-    cmd = config().get("gate", {}).get("tests")
+def failing_tests(game: str = "example") -> set[str] | None:
+    cmd = config().get("gate", {}).get("tests", "").replace("{game}", game)
     if not cmd:
         return set()
     rc, out = sh(cmd, int(config().get("gate", {}).get("timeout_sec", 900)))
@@ -152,12 +185,27 @@ def failing_tests() -> set[str] | None:
     return fails
 
 
+def gate_games(game: str) -> list[str]:
+    """packages 를 고치면 살아 있는 모든 게임을 다시 검사한다."""
+    return live_games() if game == "packages" else [game]
+
+
+def all_failing(game: str) -> set[str] | None:
+    out: set[str] = set()
+    for g in gate_games(game):
+        f = failing_tests(g)
+        if f is None:
+            return None
+        out |= {f"{g}: {x}" for x in f}
+    return out
+
+
 def test_baseline(task_dir: Path) -> set[str]:
     f = task_dir / ".test-baseline.json"
     data = load(f)
     if isinstance(data, list):
         return set(data)
-    base = failing_tests() or set()
+    base = all_failing(task_game(task_dir.name)) or set()
     save(f, sorted(base))
     return base
 
@@ -186,12 +234,18 @@ def gate(task_dir: Path) -> str | None:
     hits = scan_secrets()
     if hits:
         return "비밀값 의심: " + "; ".join(hits[:5])
+    game = task_game(task_dir.name)
+    bad = scope_violation(game, task_dir)
+    if bad:
+        return bad
     g = config().get("gate", {})
-    for cmd in g.get("commands", []):
-        rc, out = sh(cmd, int(g.get("timeout_sec", 900)))
-        if rc != 0:
-            return f"`{cmd}` 실패(exit {rc}): " + "\n".join(out.strip().splitlines()[-8:])[-700:]
-    now_fail = failing_tests()
+    for name in gate_games(game):
+        for cmd in g.get("commands", []):
+            cmd = cmd.replace("{game}", name)
+            rc, out = sh(cmd, int(g.get("timeout_sec", 900)))
+            if rc != 0:
+                return f"`{cmd}` 실패(exit {rc}): " + "\n".join(out.strip().splitlines()[-8:])[-700:]
+    now_fail = all_failing(game)
     if now_fail is None:
         return "테스트 러너가 돌지 않았거나 실행한 테스트가 0개"
     new = sorted(now_fail - test_baseline(task_dir))
@@ -266,7 +320,7 @@ def call_claude(prompt: str, model: str, account: str = "main", timeout: int = 3
 
 PREAMBLE = """당신은 {project} 의 개발자다. 아래 phase 하나만 한다.
 규칙:
-1. CLAUDE.md 와 phase 파일이 적은 문서의 '그 절'만 읽는다. 게임의 기준은 docs/game.md(게임 한 장)다 — 흔한 기본값으로 빈칸을 채우지 마라. 문서에 없으면 지어내지 말고 index.json note 에 '가설'로 남긴다.
+1. CLAUDE.md 와 phase 파일이 적은 문서의 '그 절'만 읽는다. 게임의 기준은 그 게임의 game.md(게임 한 장)다 — 흔한 기본값으로 빈칸을 채우지 마라. 문서에 없으면 지어내지 말고 index.json note 에 '가설'로 남긴다.
 2. phase 의 완료 조건을 직접 확인하고 tasks/{task_dir}/index.json 의 이 phase status 를 completed 또는 error(+error_message) 로 바꾼다. 러너가 그 뒤에 린트·빌드·테스트로 다시 판정한다 — 테스트를 끄거나 느슨하게 만들어 통과시키지 마라.
 3. phase 에 적힌 것만 한다. 사용자 결정이 필요하면 멈추지 말고 추천값으로 진행한 뒤 decisions/ 에 결정 카드를 남긴다(docs/templates/decision-card.md).
 4. 출력은 줄여서 본다(`... 2>&1 | tail -30`). 같은 파일을 통째로 다시 읽지 않는다.
@@ -277,12 +331,15 @@ PREAMBLE = """당신은 {project} 의 개발자다. 아래 phase 하나만 한�
 
 
 def preamble(task_dir: str, off: list[str]) -> str:
+    game = task_game(task_dir)
+    where = ("이 task 의 게임: " + (f"games/{game}/ — 이 폴더만 고친다(다른 게임·packages/ 수정은 러너가 막는다). 기준 문서는 games/{game}/game.md.\n"
+             if game != "packages" else "packages/(공용) — 살아 있는 모든 게임의 테스트로 다시 검사된다. 저장 데이터 형식은 예전 것과 호환되게.\n"))
     vmc = ""
     vflag = config().get("vmc", {}).get("enabled", "auto")
     if vflag is True or (vflag == "auto" and subprocess.run(["sh", "-c", "command -v vmc-harness"], capture_output=True).returncode == 0):
         vmc = "6. VMC 가드: 첫 편집 전에 `vmc-harness declare --intent \"<한 줄 목표>\" --scope \"<경로,경로>\"` 를 한 번 실행한다.\n"
     offs = f"이번 task 에서 꺼 둔 구성요소(실측 비교용, 쓰지 마라): {', '.join(off)}\n" if off else ""
-    return PREAMBLE.format(project=config().get("project", "game"), task_dir=task_dir, vmc=vmc, off=offs)
+    return where + PREAMBLE.format(project=config().get("project", "game"), task_dir=task_dir, vmc=vmc, off=offs)
 
 
 def add_continuation(phase_file: Path, reason: str) -> None:
@@ -324,9 +381,12 @@ def run_task(task_dir: str) -> str:
     cfg = config()
     max_retries = int(cfg.get("phase", {}).get("max_retries", 3))
     off = components_off(task_dir)
+    game = task_game(task_dir)
+    if not (tdir / ".start-commit").exists():
+        (tdir / ".start-commit").write_text(git("rev-parse", "HEAD").stdout.strip())
     test_baseline(tdir)
     commit(f"docs({task_dir}): plan")
-    log(f"{task_dir}: 시작 (꺼 둔 구성요소: {off or '없음'})")
+    log(f"{task_dir}: 시작 game={game} (꺼 둔 구성요소: {off or '없음'})")
     retries: dict[int, int] = {}
     while True:
         if STOP.exists():
@@ -402,7 +462,9 @@ def choose_and_plan() -> bool:
     """큐가 비었을 때: next-task 스킬로 고르고 plan-and-build 스킬로 task 를 만든다. 만들었으면 True."""
     cfg = config()
     before = {t["dir"] for t in top()["tasks"]}
-    fails = failing_tests()
+    fails: set[str] = set()
+    for g in live_games():
+        fails |= {f"{g}: {x}" for x in (failing_tests(g) or set())}
     STATE.mkdir(exist_ok=True)
     (STATE / "failing-tests.txt").write_text("\n".join(sorted(fails or [])), encoding="utf-8")
     inbox = ROOT / cfg.get("loop", {}).get("inbox", "tasks/inbox.md")
@@ -437,7 +499,10 @@ def after_task(task_dir: str) -> None:
         return
     if cfg.get("auto_published") and idx.get("playtest") == "pass":
         kind = "published"
-    rc, out = sh(f"python3 harness/publish.py --{kind}", 600)
+    game = task_game(task_dir)
+    if game == "packages":
+        return  # 공용 코드는 각 게임의 다음 task 에서 배포된다
+    rc, out = sh(f"python3 harness/publish.py --game {game} --{kind}", 600)
     log(f"  배포({kind}): " + out.strip().splitlines()[-1][:200] if out.strip() else f"  배포({kind}) rc={rc}")
 
 

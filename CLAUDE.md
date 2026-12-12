@@ -1,7 +1,7 @@
 # 에이전트 규칙 (모든 세션이 먼저 읽는다)
 
 ## 0. 기준
-- 이 게임의 판단 기준은 `docs/game.md`(게임 한 장)다. 판타지·MDA·기둥·반기둥·아트 규칙에 어긋나면 하지 않는다. 문서에 없는 것은 지어내지 말고 '가설'로 적는다 — 빈칸을 흔한 기본값으로 채우는 것이 이 하네스가 막으려는 첫 번째 실패다.
+- 이 게임의 판단 기준은 `games/<game>/game.md`(게임 한 장)다. 판타지·MDA·기둥·반기둥·아트 규칙에 어긋나면 하지 않는다. 문서에 없는 것은 지어내지 말고 '가설'로 적는다 — 빈칸을 흔한 기본값으로 채우는 것이 이 하네스가 막으려는 첫 번째 실패다.
 - 실제 장소를 옮기는 게임이면, 장소의 **크기·배치·그 장소에서 하는 활동의 물건**을 먼저 맞춘다(조명보다 중요). 단, 빈 복제품은 실패한다 — 게임 반복(할 일·모으기·보상·함께 하기)이 먼저다.
 
 ## 1. 역할
@@ -15,7 +15,8 @@
 - 완료 판정은 러너가 한다(린트·빌드·테스트, 이 task 가 새로 깨뜨린 테스트만 막음). 테스트를 끄거나 느슨하게 해서 통과시키지 않는다.
 
 ## 3. 로블록스
-- 소스는 `roblox/src`(Rojo), 테스트는 `roblox/tests/**/*.spec.luau`(Lune). 순수 로직은 Roblox API 와 떼어 Lune 으로 테스트한다(`roblox-testing` 스킬).
+- 게임은 `games/<slug>/` 하나씩(Rojo 프로젝트·`game.md`·`game.json`). task 는 `game` 필드의 게임 폴더만 고친다 — 다른 게임·`packages/` 를 고치면 러너 게이트가 막는다. 공용 코드는 `game: "packages"` task 로만 고치고, 그때는 살아 있는 모든 게임 테스트가 다시 돈다. 접은 게임은 `archive/` 로 옮기고 읽지 않는다.
+- 소스는 `games/<game>/src`(Rojo), 테스트는 `games/<game>/tests/**/*.spec.luau`(Lune). 순수 로직은 Roblox API 와 떼어 Lune 으로 테스트한다(`roblox-testing` 스킬).
 - 서버가 권위를 가진다: RemoteEvent·RemoteFunction 인자는 서버에서 검증한다. 저장은 세션 잠금이 있는 방식(예: ProfileStore)으로.
 - 신규 플레이어 흐름은 `AnalyticsService:LogOnboardingFunnelStepEvent`(서버)로 단계마다 남긴다 — 다음 할 일을 데이터로 고르기 위해서.
 - 화면·체감 확인은 `autoplaytest` 스킬(Studio MCP)로 한다. Studio 가 꺼져 있으면 '건너뜀'으로 적고 결정 카드에 "걸어 보기"를 남긴다.

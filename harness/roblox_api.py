@@ -4,6 +4,8 @@
   python3 harness/roblox_api.py game <placeId|universeId> [...]   요약 JSON(동접·방문·즐겨찾기·좋아요율·생성/업데이트·패스 가격)
   python3 harness/roblox_api.py snapshot <id> [...]              요약을 docs/refs/teardowns/data/<universeId>.jsonl 에 한 줄 추가(추세용)
   python3 harness/roblox_api.py trend <universeId>               쌓인 스냅샷으로 동접·방문 증가 보기
+  python3 harness/roblox_api.py chart [top-trending|up-and-coming|top-playing-now|fun-with-friends|top-revisited]
+                                                                공식 차트 목록(광고 표시된 게임은 뺀다)
 
 공개 페이지에 보이는 정보만 쓴다. 게임 파일·스크립트·에셋을 가져오는 일(saveinstance 등)은 하지 않는다.
 요청 사이 1초 쉬고, 429 면 기다렸다 한 번 더 — 대량 수집용이 아니다.
@@ -88,6 +90,15 @@ def main() -> None:
             with (DATA / f"{s['universeId']}.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps(s, ensure_ascii=False) + "\n")
             print(f"{s['name']}: 동접 {s['playing']} · 방문 {s['visits']} · 좋아요율 {s['likeRatio']}")
+    elif cmd == "chart":
+        import uuid
+        j = get(f"https://apis.roblox.com/explore-api/v1/get-sort-content?sessionId={uuid.uuid4()}&sortId={ids[0]}") or {}
+        for g in j.get("games", []):
+            if g.get("isSponsored"):
+                continue
+            up, down = g.get("totalUpVotes") or 0, g.get("totalDownVotes") or 0
+            print(f"{g['universeId']}\t{g.get('rootPlaceId')}\t{g.get('playerCount')}\t"
+                  f"{(up / (up + down)) if up + down else 0:.2f}\t{g.get('genreL1', '')}\t{g.get('name')}")
     elif cmd == "trend":
         f = DATA / f"{ids[0]}.jsonl"
         rows = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []

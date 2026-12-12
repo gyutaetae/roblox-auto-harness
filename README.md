@@ -14,12 +14,13 @@ An autonomous dev loop for Roblox games on Claude Code. You write tasks; the age
 - **P2. 모든 task에는 기계가 확인할 수 있는 완료 조건이 1~3개 있다.** "좋아 보인다"는 조건이 아니다. 조건이 없으면 계획 단계에서 반려한다.
 - **P3. 느낌도 루프 안에서 잰다.** 공식 Studio MCP로 캐릭터를 걷게 해서 시간·추락·콘솔 오류를 재고, 스크린샷은 다른 회사 모델(Gemini)이 아트 규칙에 맞는지 판정한다.
 - **P4. 멈추지 않는다.** 사용량 한도에 걸리면 대체 모델 → 그래도 막히면 풀릴 때까지 대기. 재시도를 다 쓴 task는 미뤄 두고 다음으로 간다. 사람 결정은 추천값으로 먼저 진행한다.
-- **P5. 흔한 것을 만들지 않는다.** 판단 기준은 `docs/game.md` 한 장이다(판타지·MDA·기둥/반기둥·아트 규칙·장소 사전). 문서에 없는 걸 흔한 기본값으로 채우지 않는다.
+- **P5. 흔한 것을 만들지 않는다.** 판단 기준은 `games/<game>/game.md` 한 장이다(판타지·MDA·기둥/반기둥·아트 규칙·장소 사전). 문서에 없는 걸 흔한 기본값으로 채우지 않는다.
 - **P6. 다음 일은 정해진 순서로 고른다.** 회귀 수리 → 사람 inbox → 미룬 task → 지표(D1·세션 시간·온보딩 이탈) → 아직 걸어 볼 수 없는 구역. 문서·리팩터는 스스로 만들지 않는다.
 - **P7. 코드는 Claude만 고친다.** Codex·Grok·Gemini는 읽기 전용으로 의견만 낸다. 여러 모델 회의는 게임 한 장 확정, 큰 갈림길, 위험한 결정 세 경우에만 연다.
 - **P8. 베끼지 않고 분해한다.** 인기 게임의 구조와 판단 이유는 공개 자료로 분해해서 가져온다. 이름·썸네일·그림·코드·소리는 가져오지 않는다.
-- **P9. 숫자로 살리고 접는다.** 게시한 게임은 14일 뒤 공식 분석 API로 킬 게이트(D1 ≥ 10%, 세션 ≥ 10분, 신규 1,000명)를 돌린다. 살린 게임만 주 1회 업데이트한다.
-- **P10. 실측으로 살리고 뺀다.** 구성요소를 task마다 A/B로 켜고 꺼서 비교한다. 이득이 확인된 것만 남긴다.
+- **P9. 공식 벤치마크로 살리고 접는다.** 게시 14일 뒤 내 D1·세션 시간을 Roblox 공식 벤치마크(같은 장르 중간값)와 비교한다. 둘 다 넘으면 살리고, 둘 다 못 넘으면 접고, 엇갈리면 한 번 고쳐 다시 본다. 기준 숫자를 손으로 정하지 않는다.
+- **P10. 한 레포, 여러 게임.** 게임은 `games/<slug>/`, 공용 코드는 `packages/`. task마다 `game` 필드가 있고, 러너가 그 게임 폴더 밖 수정과 다른 게임 배포를 막는다.
+- **P11. 실측으로 살리고 뺀다.** 구성요소를 task마다 A/B로 켜고 꺼서 비교한다. 이득이 확인된 것만 남긴다.
 
 ### 사람이 하는 일 — 세 가지
 
@@ -30,7 +31,7 @@ An autonomous dev loop for Roblox games on Claude Code. You write tasks; the age
 ## 흐름
 
 ```
-[사람] 체험 스토리텔링 ──▶ docs/game.md
+[사람] 체험 스토리텔링 ──▶ games/<game>/game.md
 [자동+회의] 판타지·기둥·아트 규칙 확정안 ──▶ [사람] 결정 카드
 [자동] 첫 구역 그레이박스 ──▶ [사람] 걸어 보기(비동기)
 ──────────── 자율 루프 harness/loop.sh ────────────
@@ -51,11 +52,11 @@ An autonomous dev loop for Roblox games on Claude Code. You write tasks; the age
 
 ```bash
 gh repo create my-game --template gyutaetae/roblox-auto-harness --private --clone
-cd my-game/roblox && rokit install && cd ..
+cd my-game && rokit install
 cp .mcp.json.example .mcp.json          # Studio MCP
 python3 -m unittest discover -s tests   # 러너 시험(가짜 claude)
 ```
-`harness.json`에서 `project`, 모델, 계정, 배포 키 파일 위치를 고친다. 키는 저장소 밖(`~/.config/...`)에 둔다.
+`harness.json`에서 `project`, 모델, 계정, 배포 키 파일 위치를 고친다. 새 게임은 `games/example/`을 복사하고 `game.json`에 universeId·placeId를 적는다. 키는 저장소 밖(`~/.config/...`)에 둔다.
 </details>
 
 <details>
@@ -64,7 +65,7 @@ python3 -m unittest discover -s tests   # 러너 시험(가짜 claude)
 `harness/`, `.claude/`, `prompts/`, `docs/templates/`, `CLAUDE.md`, `harness.json`을 복사하고, `harness.json`의 `gate` 명령을 그 프로젝트의 린트·빌드·테스트로 바꾼다. 테스트 러너는 실패할 때 `FAIL <이름>` 줄을 찍어야 한다.
 </details>
 
-그다음 Claude Code에서 **"체험 스토리텔링 해 줘"** → `docs/game.md`가 생긴다.
+그다음 Claude Code에서 **"체험 스토리텔링 해 줘"** → `games/<game>/game.md`가 생긴다.
 
 ## 매일 쓰는 명령
 
@@ -83,7 +84,7 @@ touch tasks/STOP                  # 멈추기(지우면 다시 돈다)
 | 러너 | [`harness/run.py`](harness/run.py) · [`loop.sh`](harness/loop.sh) | 큐, phase 실행, 게이트, 한도 대기, 미루기, 다음 일, 실측 |
 | 다른 모델 | [`harness/ask.py`](harness/ask.py) | Codex·Grok·Gemini·두 번째 Claude 계정에 읽기 전용으로 묻기(실패해도 안 막음) |
 | 배포 | [`harness/publish.py`](harness/publish.py) | rojo build → Open Cloud Saved/Published |
-| 지표 | [`harness/killgate.py`](harness/killgate.py) · [`roblox_api.py`](harness/roblox_api.py) | 내 게임 킬 게이트(공식 분석 API) · 남의 게임 공개 숫자(동접·방문·좋아요율·패스 가격) |
+| 지표 | [`harness/judge.py`](harness/judge.py) · [`roblox_api.py`](harness/roblox_api.py) | 내 게임 살림/접음(공식 분석·벤치마크 API) · 남의 게임 공개 숫자(동접·방문·좋아요율·패스 가격) |
 | 에이전트 | [**tech-critic-lead**](.claude/agents/tech-critic-lead.md) | 계획 검토 + 위험한 diff 리뷰(서버 권위·저장·로벅스·게이트 무결성) |
 | | [**creative-director**](.claude/agents/creative-director.md) | 게임 한 장 지킴이. 두 번째 계정의 Opus로 돌려 사용량을 나눈다 |
 | 스킬 | [**plan-and-build**](.claude/skills/plan-and-build/SKILL.md) | 목표 → task·phase 파일(헤드리스) |

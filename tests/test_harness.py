@@ -34,9 +34,12 @@ FAKE_CLAUDE = textwrap.dedent(r'''
         ph = next(x for x in d["phases"] if x["status"] != "completed")
         ph["status"] = "completed"
         p.write_text(json.dumps(d))
-        (root / f"work-{m.group(1)}-{ph['phase']}.txt").write_text("done")
+        game = d.get("game", "g1")
+        out = root / ("elsewhere" if mode == "outside" else f"games/{game}")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"work-{m.group(1)}-{ph['phase']}.txt").write_text("done")
         if mode == "break":
-            (root / "broken").write_text("1")
+            (root / "games" / game / "broken").write_text("1")
     print(json.dumps({"total_cost_usd": 0.01, "num_turns": 2, "usage": {"input_tokens": 10, "output_tokens": 5}}))
 ''').lstrip()
 
@@ -47,7 +50,7 @@ class HarnessTest(unittest.TestCase):
         shutil.copytree(REPO / "harness", self.tmp / "harness")
         cfg = json.loads((REPO / "harness.json").read_text())
         cfg["models"] = {"build": "build-model", "fallback": "fallback-model", "check": "x", "plan": "x", "next_task": "x"}
-        cfg["gate"] = {"commands": ["true"], "tests": "if [ -f broken ]; then echo 'FAIL a.spec › breaks'; exit 1; fi; echo '1 passed, 0 failed'",
+        cfg["gate"] = {"commands": ["true"], "tests": "if [ -f games/{game}/broken ]; then echo 'FAIL a.spec › breaks'; exit 1; fi; echo '1 passed, 0 failed'",
                        "timeout_sec": 30}
         cfg["phase"] = {"timeout_sec": 30, "max_retries": 1}
         cfg["publish"] = {"after_task": "none"}
@@ -60,7 +63,9 @@ class HarnessTest(unittest.TestCase):
         self.env = {**os.environ, "CLAUDE_BIN": str(fake)}
         for c in (["git", "init", "-q", "-b", "main"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]):
             subprocess.run(c, cwd=self.tmp, check=True)
-        (self.tmp / ".gitignore").write_text(".harness/\nfake-calls.log\nfake-mode\n")
+        (self.tmp / ".gitignore").write_text(".harness/\nfake-calls.log\nfake-mode\ntasks/*/.start-commit\n")
+        (self.tmp / "games/g1").mkdir(parents=True)
+        (self.tmp / "games/g1/game.json").write_text(json.dumps({"slug": "g1", "status": "building"}))
         self.make_task("1-first", 2)
         subprocess.run(["git", "add", "-A"], cwd=self.tmp, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=self.tmp, check=True)
@@ -71,7 +76,7 @@ class HarnessTest(unittest.TestCase):
     def make_task(self, d, n):
         tdir = self.tmp / "tasks" / d
         tdir.mkdir(parents=True)
-        (tdir / "index.json").write_text(json.dumps({"task": d, "phases": [{"phase": i, "name": f"p{i}", "status": "pending"} for i in range(n)]}))
+        (tdir / "index.json").write_text(json.dumps({"task": d, "game": "g1", "phases": [{"phase": i, "name": f"p{i}", "status": "pending"} for i in range(n)]}))
         for i in range(n):
             (tdir / f"phase{i}.md").write_text(f"# phase {i}\n할 일")
         top = self.tmp / "tasks" / "index.json"
@@ -106,7 +111,7 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("새로 깨뜨린 테스트", (self.tmp / "tasks/ATTENTION.md").read_text())
         self.assertIn("이어서 하기", (self.tmp / "tasks/1-first/phase0.md").read_text())
         # 미완성 변경은 main 이 아니라 deferred 브랜치로
-        self.assertFalse((self.tmp / "broken").exists())
+        self.assertFalse((self.tmp / "games/g1/broken").exists())
         branches = subprocess.run(["git", "branch"], cwd=self.tmp, capture_output=True, text=True).stdout
         self.assertIn("deferred/1-first", branches)
         self.assertIn("* main", branches)
@@ -114,9 +119,22 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("broken", files)
 
     def test_preexisting_failure_does_not_block(self):
-        (self.tmp / "broken").write_text("1")  # task 시작 전부터 깨져 있음
+        (self.tmp / "games/g1/broken").write_text("1")  # task 시작 전부터 깨져 있음
         r = self.run_task("1-first")
         self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)
+
+    def test_edit_outside_own_game_is_rejected(self):
+        (self.tmp / "fake-mode").write_text("outside")
+        r = self.run_task("1-first")
+        self.assertEqual(self.top_status("1-first"), "deferred", r.stdout + r.stderr)
+        self.assertIn("범위 밖 수정", (self.tmp / "tasks/ATTENTION.md").read_text())
+
+    def test_task_without_game_stops(self):
+        idx = self.tmp / "tasks/1-first/index.json"
+        d = json.loads(idx.read_text()); d.pop("game"); idx.write_text(json.dumps(d))
+        r = self.run_task("1-first")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("game", r.stdout + r.stderr)
 
     def test_usage_limit_falls_back_to_other_model(self):
         (self.tmp / "fake-mode").write_text("limit")
@@ -142,15 +160,16 @@ class HarnessTest(unittest.TestCase):
             sys.path.pop(0)
 
 
-class KillGateTest(unittest.TestCase):
-    def test_decide(self):
+class JudgeTest(unittest.TestCase):
+    def test_decide_against_benchmark(self):
         sys.path.insert(0, str(REPO / "harness"))
-        from killgate import DEFAULTS as k, decide
-        self.assertEqual(decide(1200, 0.12, 11, 14, k), "keep")
-        self.assertEqual(decide(1200, 0.08, 11, 14, k), "kill")
-        self.assertEqual(decide(1200, 0.12, 8, 15, k), "kill")
-        self.assertEqual(decide(300, None, None, 10, k), "wait")
-        self.assertEqual(decide(300, 0.2, 12, 28, k), "no-traffic")
+        from judge import DEFAULTS as r, decide
+        self.assertEqual(decide({"d1": (0.12, 0.10), "s": (11, 9.8)}, 14, r), "keep")
+        self.assertEqual(decide({"d1": (0.08, 0.10), "s": (7, 9.8)}, 14, r), "kill")
+        self.assertEqual(decide({"d1": (0.12, 0.10), "s": (7, 9.8)}, 14, r), "hold")
+        self.assertEqual(decide({"d1": (0.12, 0.10), "s": (11, 9.8)}, 10, r), "wait")
+        self.assertEqual(decide({"d1": (0.12, None), "s": (11, 9.8)}, 20, r), "wait")
+        self.assertEqual(decide({"d1": (0.12, None), "s": (11, 9.8)}, 28, r), "no-traffic")
 
 
 if __name__ == "__main__":

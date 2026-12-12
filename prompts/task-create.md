@@ -14,8 +14,9 @@
 {
   "project": "<harness.json project>",
   "task": "gate-greybox",
+  "game": "<games/ 의 slug | packages>",
   "goal": "한 문장 — 플레이어가 무엇을 느끼게 되나",
-  "pillar": "docs/game.md 의 어느 기둥",
+  "pillar": "games/<game>/game.md 의 어느 기둥",
   "done_when": [
     "lune 테스트 gate_path.spec 통과",
     "autoplaytest: 정문→광장 걷기 40~90초, 추락 0, 콘솔 오류 0",
@@ -29,6 +30,7 @@
   ]
 }
 ```
+- `game` 은 필수. 러너가 이 값으로 고칠 수 있는 폴더·검사할 게임·배포 대상을 정한다(없으면 task 를 돌리지 않는다).
 - `done_when` 은 **기계가 확인할 수 있는 말 1~3개**(BDD 의 알맹이). 상태가 복잡할 때만 Given/When/Then 문장으로 쓴다.
 - phase 별 `model`·`account`(main|second)·`timeout_sec` 는 필요할 때만. 기본 모델은 harness.json.
 - `components_off` 는 비워 두면 러너가 실측 A/B 규칙으로 정한다. 손으로 정할 때만 적는다.
@@ -39,15 +41,15 @@
 ## 목표
 한두 문장.
 ## 먼저 읽을 것 (절까지)
-- docs/game.md §기둥, §아트 규칙
-- roblox/src/server/Zones.luau (전체)
+- games/<game>/game.md §기둥, §아트 규칙
+- games/<game>/src/server/Zones.luau (전체)
 ## 모듈 지도
 - 새 파일: … (서버|클라이언트|공유), 공개 함수: `function Zones.spawnAt(name: string): Vector3`
 - 고칠 파일: … (이유)
 ## 할 일
 1. …
 ## 완료 조건 (확인 명령과 함께)
-- `cd roblox && lune run tests/run.luau --only gate_path` 통과
+- `lune run packages/testkit/run.luau games/<game>/tests --only gate_path` 통과
 - (화면) autoplaytest 시나리오 `playtests/gate.md` 통과 — Studio 가 꺼져 있으면 건너뜀 + 결정 카드 "걸어 보기"
 ## 하지 말 것
 - phase 범위 밖 파일 수정, 테스트 완화
