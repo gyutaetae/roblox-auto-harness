@@ -103,8 +103,10 @@ def judge_all(cands: list[dict], rb: dict, asker=ask) -> dict:
         order = cands[:]
         random.shuffle(order)
         res = {}
-        for i in range(0, len(order), BATCH):
-            d = parse_json(asker(who, score_prompt([blind(c) for c in order[i:i + BATCH]], rb)))
+        chunks = [order[i:i + BATCH] for i in range(0, len(order), BATCH)]
+        with ThreadPoolExecutor(min(3, len(chunks)) or 1) as ex:  # 느린 AI(Grok 묶음당 5~10분)도 기다림이 묶음 수만큼 늘지 않게
+            outs = list(ex.map(lambda ch: parse_json(asker(who, score_prompt([blind(c) for c in ch], rb))), chunks))
+        for d in outs:
             for cid, v in d.items():
                 if isinstance(v, dict):
                     o = overall(v, rb)
