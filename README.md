@@ -98,7 +98,7 @@ touch tasks/STOP                  # 멈추기(지우면 다시 돈다)
 | | [**autoplaytest**](.claude/skills/autoplaytest/SKILL.md) | Studio MCP 자동 플레이테스트 + 화면 판정 |
 | | [**roblox-testing**](.claude/skills/roblox-testing/SKILL.md) | Lune 테스트 규칙 |
 | | [**teardown**](.claude/skills/teardown/SKILL.md) | 인기 게임 합법 분해 → `docs/refs/teardowns/` |
-| | [**mashup-scout**](.claude/skills/mashup-scout/SKILL.md) | 유행 게임 두 개 섞기 후보 점수 → MVP 묶음 3~5개 |
+| | [**mashup-scout**](.claude/skills/mashup-scout/SKILL.md) | 유행 게임 두 개 섞기 후보 점수 → AI 4개 교차 심사(여럿이 구리면 버림) → MVP 묶음 3~5개 |
 | 문서 틀 | [`game.md`](docs/templates/game.md) · [`decision-card.md`](docs/templates/decision-card.md) · [`teardown.md`](docs/templates/teardown.md) | 게임 한 장, 결정 카드, 분해 |
 
 ## 실측 규칙

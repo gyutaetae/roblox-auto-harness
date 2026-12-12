@@ -2,6 +2,7 @@
 """섞기 후보 풀(docs/refs/candidates.jsonl). 관문·점수·중복·묶음 다양성을 코드로 강제한다.
 
   python3 harness/candidates.py add <후보.json>     검사 통과하면 풀에 넣는다(실패면 이유와 exit 1)
+  python3 harness/candidates.py rate                여러 AI 교차 점수 · 여럿이 구리다면 버림
   python3 harness/candidates.py status              풀 크기 · 목표 · 부품 종류별 개수
   python3 harness/candidates.py pick [N]            아직 안 쓴 후보에서 묶음 N개(부품 종류가 서로 다르게, 점수 순)를 골라 picked 로 표시
   python3 harness/candidates.py list [N]            점수 순 위 N개
@@ -92,11 +93,68 @@ def check(c: dict, pool: list[dict]) -> list[str]:
     return err
 
 
-def pick(pool: list[dict], n: int) -> list[dict]:
-    """안 쓴 후보에서 점수 순으로, 부품 종류·몸통 동사가 겹치지 않게 n개. 부품 종류가 3가지뿐이라 n>3 이면 동사만 다르게."""
-    free = sorted((c for c in pool if not c.get("picked")), key=total, reverse=True)
+JUDGES = ["codex", "grok", "gemini", "second"]
+GOOD, BAD = 7, 3  # 0~10 점에서 좋다 ≥7, 구리다 ≤3
+
+
+def ask_one(who: str, batch: list[dict]) -> dict:
+    """심사 AI 하나에게 후보 묶음 점수(0~10)를 받는다. 우리 점수는 보여 주지 않는다(따라가지 않게)."""
+    import subprocess, tempfile
+    items = [{k: c[k] for k in ("id", "hook", "body", "part", "prediction") if k in c} for c in batch]
+    prompt = ("너는 로블록스 게임 기획 심사위원이다. 아래 후보마다 '혼자 만드는 MVP 로 출시했을 때 D1 재방문·친구 초대가 "
+              "장르 중앙값을 넘을 가능성'을 0~10 정수로 매겨라. 흔하거나 원작과 헷갈리면 낮게. 다른 말 없이 JSON 한 줄만: "
+              '{"<id>": <점수>, ...}\n\n' + json.dumps(items, ensure_ascii=False))
+    f = Path(tempfile.mktemp(suffix=".txt"))
+    f.write_text(prompt, encoding="utf-8")
+    try:
+        out = subprocess.run([sys.executable, str(ROOT / "harness/ask.py"), who, "--component", "cross-rate", "-f", str(f)],
+                             capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL).stdout
+    except subprocess.TimeoutExpired:
+        return {}
+    finally:
+        f.unlink(missing_ok=True)
+    import re
+    for m in reversed(re.findall(r"\{[^{}]*\}", out)):
+        try:
+            d = json.loads(m)
+            return {k: max(0, min(10, int(v))) for k, v in d.items() if isinstance(v, (int, float))}
+        except (ValueError, TypeError):
+            continue
+    return {}
+
+
+def rate(pool: list[dict]) -> tuple[int, list[str]]:
+    """아직 교차 점수가 없는 후보를 여러 AI 가 동시에 매긴다. 여럿이 구리다고 하면 풀에서 뺀다(dropped)."""
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [c for c in pool if not c.get("picked") and not c.get("dropped") and "votes" not in c]
+    if not todo:
+        return 0, []
+    with ThreadPoolExecutor(len(JUDGES)) as ex:
+        res = dict(zip(JUDGES, ex.map(lambda w: ask_one(w, todo), JUDGES)))
+    dropped = []
+    for c in todo:
+        v = {w: r[c["id"]] for w, r in res.items() if c["id"] in r}
+        v["claude"] = round(total(c) / 3)
+        c["votes"] = v
+        bad = sum(1 for x in v.values() if x <= BAD)
+        if len(v) >= 3 and bad >= 2 and bad * 2 >= len(v):
+            c["dropped"] = "cross:" + ",".join(f"{w}={x}" for w, x in v.items())
+            dropped.append(c["id"])
+    return len(todo), dropped
+
+
+def cross_key(c: dict) -> tuple:
+    v = sorted(c.get("votes", {}).values()) or [0]
+    return (sum(1 for x in v if x >= GOOD), v[len(v) // 2], total(c))
+
+
+def pick(pool: list[dict], n: int, need_good: int = 0) -> list[dict]:
+    """교차 점수(좋다는 AI 수 → 중앙값 → 우리 점수) 순으로, 부품 종류·몸통 동사가 겹치지 않게 n개. 부품 종류가 3가지뿐이라 n>3 이면 동사만 다르게."""
+    free = sorted((c for c in pool if not c.get("picked") and not c.get("dropped")), key=cross_key, reverse=True)
     out: list[dict] = []
     for c in free:
+        if cross_key(c)[0] < need_good:
+            continue
         types = [o["part"]["type"] for o in out]
         verbs = {norm(o["body"]["verb"]) for o in out}
         if norm(c["body"]["verb"]) in verbs:
@@ -130,12 +188,24 @@ def main() -> None:
         save(pool)
         print(f"추가: {c['id']} ({c['total']}/30) — 풀 {len(pool)}개")
     elif cmd == "status":
-        free = [c for c in pool if not c.get("picked")]
+        free = [c for c in pool if not c.get("picked") and not c.get("dropped")]
         by = {t: sum(1 for c in free if c["part"]["type"] == t) for t in PART_TYPES}
         print(f"풀 {len(free)}개 남음 / 목표 {cfg.get('pool_target', 100)} · 전체 {len(pool)} · 부품 {by}")
+    elif cmd == "rate":
+        n, dropped = rate(pool)
+        save(pool)
+        print(f"교차 심사 {n}개 · 버림 {len(dropped)}개 {dropped}")
     elif cmd == "pick":
+        n_rated, dropped = rate(pool)  # 고르기 전에 늘 교차 심사
+        if n_rated:
+            print(f"교차 심사 {n_rated}개 · 버림 {dropped}", file=sys.stderr)
         n = int(sys.argv[2]) if len(sys.argv) > 2 else int(cfg.get("batch_size", 4))
-        got = pick(pool, n)
+        live = sum(1 for c in pool if not c.get("picked") and not c.get("dropped"))
+        need = 2 if live < int(cfg.get("pool_target", 100)) else 0  # 풀이 덜 찼으면 여럿이 좋다고 한 것만
+        got = pick(pool, n, need)
+        if len(got) < n:
+            print(f"합의된 후보 부족({len(got)}/{n}) — 새 후보부터 채운다(풀 채우기 task)", file=sys.stderr)
+            got = []
         ids = {c["id"] for c in got}
         for c in pool:
             if c["id"] in ids:
@@ -144,8 +214,9 @@ def main() -> None:
         print(json.dumps(got, ensure_ascii=False, indent=1))
     elif cmd == "list":
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 20
-        for c in sorted(pool, key=total, reverse=True)[:n]:
-            print(f"{total(c):2}/30 {'*' if c.get('picked') else ' '} {c['id']:30} [{c['part']['type']}] {c['hook']}")
+        for c in sorted((c for c in pool if not c.get("dropped")), key=cross_key, reverse=True)[:n]:
+            g, med, _ = cross_key(c)
+            print(f"{total(c):2}/30 좋다{g} 중앙{med:2} {'*' if c.get('picked') else ' '} {c['id']:30} [{c['part']['type']}] {c['hook']}")
     else:
         print(__doc__)
         sys.exit(2)

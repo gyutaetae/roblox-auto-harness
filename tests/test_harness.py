@@ -172,10 +172,6 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(decide({"d1": (0.12, None), "s": (11, 9.8)}, 28, r), "no-traffic")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CandidatesTest(unittest.TestCase):
     def cand(self, i, bg, pg, t, verb, ok=True, ip=True):
         return {"id": i, "hook": "심어서 모으는데 밤에 털린다", "body": {"game": bg, "verb": verb, "stack": "coins"},
@@ -198,3 +194,25 @@ class CandidatesTest(unittest.TestCase):
         got = pick(pool, 4)
         self.assertEqual(len({c["part"]["type"] for c in got}), 3)
         self.assertEqual(len({c["body"]["verb"] for c in got}), len(got))
+
+    def test_cross_rate_drops_and_orders(self):
+        sys.path.insert(0, str(REPO / "harness"))
+        import candidates as C
+        a = self.cand("aa-good", "g1", "g2", "clock", "dig")
+        b = self.cand("bb-bad", "g3", "g4", "social", "throw")
+        a["score"] = b["score"] = {k: 2 for k in C.WEIGHTS}
+        fake = {"codex": {"aa-good": 8, "bb-bad": 2}, "grok": {"aa-good": 9, "bb-bad": 1},
+                "gemini": {"aa-good": 7, "bb-bad": 3}, "second": {}}
+        orig = C.ask_one
+        C.ask_one = lambda who, batch: fake[who]
+        try:
+            pool = [a, b]
+            n, dropped = C.rate(pool)
+        finally:
+            C.ask_one = orig
+        self.assertEqual((n, dropped), (2, ["bb-bad"]))
+        self.assertEqual([c["id"] for c in C.pick(pool, 3, need_good=2)], ["aa-good"])
+
+if __name__ == "__main__":
+    unittest.main()
+

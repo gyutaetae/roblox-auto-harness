@@ -105,6 +105,10 @@
     "mashup-scout": {
       "status": "trial",
       "ab": false
+    },
+    "cross-rate": {
+      "status": "trial",
+      "ab": false
     }
   },
   "judge": {
