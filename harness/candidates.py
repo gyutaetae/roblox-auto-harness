@@ -2,10 +2,14 @@
 """섞기 후보 풀(docs/refs/candidates.jsonl). 관문·점수·중복·묶음 다양성을 코드로 강제한다.
 
   python3 harness/candidates.py add <후보.json>     검사 통과하면 풀에 넣는다(실패면 이유와 exit 1)
-  python3 harness/candidates.py rate                여러 AI 교차 점수 · 여럿이 구리다면 버림
-  python3 harness/candidates.py status              풀 크기 · 목표 · 부품 종류별 개수
-  python3 harness/candidates.py pick [N]            아직 안 쓴 후보에서 묶음 N개(부품 종류가 서로 다르게, 점수 순)를 골라 picked 로 표시
-  python3 harness/candidates.py list [N]            점수 순 위 N개
+  python3 harness/candidates.py add <후보.json>     "revises": "<id>" 가 있으면 고칠 차례(revise)인 후보를 고친 판으로 바꾼다
+  python3 harness/candidates.py rate                채점표 교차 심사(rating.py) → pass | revise | drop
+  python3 harness/candidates.py revise-list         고칠 차례인 후보와 심사 AI 들의 약점
+  python3 harness/candidates.py tourney             pass 후보끼리 짝 비교(Elo)
+  python3 harness/candidates.py top [N]             Elo 상위(섞기 재료)
+  python3 harness/candidates.py status              풀 크기 · 상태별 개수 · 부품 종류별 개수
+  python3 harness/candidates.py pick [N]            심사 → 토너먼트 → pass 만 Elo 순으로 묶음 N개(모자라면 비운다)
+  python3 harness/candidates.py list [N]            상태·Elo 순
 
 후보 JSON 모양:
 {
@@ -27,10 +31,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "harness"))
 POOL = ROOT / "docs" / "refs" / "candidates.jsonl"
 WEIGHTS = {"d1": 3, "social": 2, "ladder": 2, "show": 1, "novel": 1, "cheap": 1}
 PART_TYPES = ("tension", "clock", "social")
-GATES = ("G1", "G2", "G3", "G4", "G5", "G6")
+GATES = ("G1", "G3", "G5", "G6")  # 하나라도 실패면 탈락 — 불가능·위험만. G2(첫 재미)·G4(시장)는 채점표(first60·twist)로 옮김
 
 
 def load_pool() -> list[dict]:
@@ -72,7 +77,7 @@ def check(c: dict, pool: list[dict]) -> list[str]:
     for g in GATES:
         v = c["gates"].get(g) or {}
         if v.get("pass") is not True:
-            err.append(f"{g} 통과 아님 — 관문 하나라도 걸리면 탈락")
+            err.append(f"{g} 통과 아님 — 관문(G1 한 문장·G3 2주 제작·G5 원작과 안 헷갈림·G6 정책) 하나라도 걸리면 탈락")
         elif len(str(v.get("evidence", "")).strip()) < 8:
             err.append(f"{g} 근거가 비었음")
     for k in WEIGHTS:
@@ -93,68 +98,15 @@ def check(c: dict, pool: list[dict]) -> list[str]:
     return err
 
 
-JUDGES = ["codex", "grok", "gemini", "second"]
-GOOD, BAD = 7, 3  # 0~10 점에서 좋다 ≥7, 구리다 ≤3
+import rating  # noqa: E402  (심사·토너먼트·보정)
 
 
-def ask_one(who: str, batch: list[dict]) -> dict:
-    """심사 AI 하나에게 후보 묶음 점수(0~10)를 받는다. 우리 점수는 보여 주지 않는다(따라가지 않게)."""
-    import subprocess, tempfile
-    items = [{k: c[k] for k in ("id", "hook", "body", "part", "prediction") if k in c} for c in batch]
-    prompt = ("너는 로블록스 게임 기획 심사위원이다. 아래 후보마다 '혼자 만드는 MVP 로 출시했을 때 D1 재방문·친구 초대가 "
-              "장르 중앙값을 넘을 가능성'을 0~10 정수로 매겨라. 흔하거나 원작과 헷갈리면 낮게. 다른 말 없이 JSON 한 줄만: "
-              '{"<id>": <점수>, ...}\n\n' + json.dumps(items, ensure_ascii=False))
-    f = Path(tempfile.mktemp(suffix=".txt"))
-    f.write_text(prompt, encoding="utf-8")
-    try:
-        out = subprocess.run([sys.executable, str(ROOT / "harness/ask.py"), who, "--component", "cross-rate", "-f", str(f)],
-                             capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL).stdout
-    except subprocess.TimeoutExpired:
-        return {}
-    finally:
-        f.unlink(missing_ok=True)
-    import re
-    for m in reversed(re.findall(r"\{[^{}]*\}", out)):
-        try:
-            d = json.loads(m)
-            return {k: max(0, min(10, int(v))) for k, v in d.items() if isinstance(v, (int, float))}
-        except (ValueError, TypeError):
-            continue
-    return {}
-
-
-def rate(pool: list[dict]) -> tuple[int, list[str]]:
-    """아직 교차 점수가 없는 후보를 여러 AI 가 동시에 매긴다. 여럿이 구리다고 하면 풀에서 뺀다(dropped)."""
-    from concurrent.futures import ThreadPoolExecutor
-    todo = [c for c in pool if not c.get("picked") and not c.get("dropped") and "votes" not in c]
-    if not todo:
-        return 0, []
-    with ThreadPoolExecutor(len(JUDGES)) as ex:
-        res = dict(zip(JUDGES, ex.map(lambda w: ask_one(w, todo), JUDGES)))
-    dropped = []
-    for c in todo:
-        v = {w: r[c["id"]] for w, r in res.items() if c["id"] in r}
-        v["claude"] = round(total(c) / 3)
-        c["votes"] = v
-        bad = sum(1 for x in v.values() if x <= BAD)
-        if len(v) >= 3 and bad >= 2 and bad * 2 >= len(v):
-            c["dropped"] = "cross:" + ",".join(f"{w}={x}" for w, x in v.items())
-            dropped.append(c["id"])
-    return len(todo), dropped
-
-
-def cross_key(c: dict) -> tuple:
-    v = sorted(c.get("votes", {}).values()) or [0]
-    return (sum(1 for x in v if x >= GOOD), v[len(v) // 2], total(c))
-
-
-def pick(pool: list[dict], n: int, need_good: int = 0) -> list[dict]:
-    """교차 점수(좋다는 AI 수 → 중앙값 → 우리 점수) 순으로, 부품 종류·몸통 동사가 겹치지 않게 n개. 부품 종류가 3가지뿐이라 n>3 이면 동사만 다르게."""
-    free = sorted((c for c in pool if not c.get("picked") and not c.get("dropped")), key=cross_key, reverse=True)
+def pick(pool: list[dict], n: int) -> list[dict]:
+    """심사를 통과(pass)한 후보만 Elo 순으로, 부품 종류·몸통 동사가 겹치지 않게 n개. 통과작이 모자라면 모자란 대로 낸다
+    (억지로 채우지 않는다 — 쓰레기 게임을 만드느니 늦게 만든다)."""
+    free = sorted((c for c in pool if c.get("status") == "pass" and not c.get("picked")), key=lambda c: -c.get("elo", 1200))
     out: list[dict] = []
     for c in free:
-        if cross_key(c)[0] < need_good:
-            continue
         types = [o["part"]["type"] for o in out]
         verbs = {norm(o["body"]["verb"]) for o in out}
         if norm(c["body"]["verb"]) in verbs:
@@ -178,45 +130,70 @@ def main() -> None:
     cfg = json.loads((ROOT / "harness.json").read_text(encoding="utf-8")).get("scout", {})
     if cmd == "add":
         c = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
-        err = check(c, pool)
+        old = next((o for o in pool if o["id"] == c.get("revises")), None) if c.get("revises") else None
+        if c.get("revises") and (not old or old.get("status") != "revise"):
+            print(f"탈락: revises={c.get('revises')} 는 고칠 차례(revise)인 후보가 아님")
+            sys.exit(1)
+        rest = [o for o in pool if o is not old]
+        err = check(c, rest)
         if err:
             print("탈락: " + " / ".join(err))
             sys.exit(1)
         c["added"] = dt.date.today().isoformat()
         c["total"] = total(c)
+        c["status"] = "new"
+        if old:
+            c["revisions"] = int(old.get("revisions", 0)) + 1
+            c["history"] = old.get("history", []) + [{"hook": old["hook"], "votes": old.get("votes"), "weak": old.get("weak")}]
+            pool = rest
         pool.append(c)
         save(pool)
-        print(f"추가: {c['id']} ({c['total']}/30) — 풀 {len(pool)}개")
+        print(f"추가: {c['id']} ({'고친 판 ' + str(c['revisions']) if old else '새 후보'}) — 풀 {len(pool)}개")
     elif cmd == "status":
-        free = [c for c in pool if not c.get("picked") and not c.get("dropped")]
-        by = {t: sum(1 for c in free if c["part"]["type"] == t) for t in PART_TYPES}
-        print(f"풀 {len(free)}개 남음 / 목표 {cfg.get('pool_target', 100)} · 전체 {len(pool)} · 부품 {by}")
+        live = [c for c in pool if not c.get("picked") and c.get("status") != "drop"]
+        by = {t: sum(1 for c in live if c["part"]["type"] == t) for t in PART_TYPES}
+        st: dict[str, int] = {}
+        for c in pool:
+            st[c.get("status") or "new"] = st.get(c.get("status") or "new", 0) + 1
+        print(f"풀 {len(live)}개 / 목표 {cfg.get('pool_target', 100)} · 상태 {st} · 부품 {by}")
     elif cmd == "rate":
-        n, dropped = rate(pool)
+        out = rating.rate(pool)
         save(pool)
-        print(f"교차 심사 {n}개 · 버림 {len(dropped)}개 {dropped}")
+        print("심사 결과 " + json.dumps(out, ensure_ascii=False))
+    elif cmd == "revise-list":
+        for c in pool:
+            if c.get("status") == "revise":
+                print(json.dumps({"id": c["id"], "hook": c["hook"], "revisions": c.get("revisions", 0),
+                                  "votes": c.get("votes"), "weak": c.get("weak")}, ensure_ascii=False))
+    elif cmd == "tourney":
+        g = rating.tourney(pool)
+        save(pool)
+        print(f"짝 비교 {g}경기")
+    elif cmd == "top":
+        n = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+        for c in sorted((c for c in pool if c.get("status") == "pass"), key=lambda c: -c.get("elo", 1200))[:n]:
+            print(json.dumps({"id": c["id"], "elo": c.get("elo"), "hook": c["hook"], "body": c["body"], "part": c["part"],
+                              "votes": c.get("votes")}, ensure_ascii=False))
     elif cmd == "pick":
-        n_rated, dropped = rate(pool)  # 고르기 전에 늘 교차 심사
-        if n_rated:
-            print(f"교차 심사 {n_rated}개 · 버림 {dropped}", file=sys.stderr)
+        out = rating.rate(pool)  # 고르기 전에 늘 심사 + 토너먼트
+        if out:
+            print("심사 결과 " + json.dumps(out, ensure_ascii=False), file=sys.stderr)
+        rating.tourney(pool)
         n = int(sys.argv[2]) if len(sys.argv) > 2 else int(cfg.get("batch_size", 4))
-        live = sum(1 for c in pool if not c.get("picked") and not c.get("dropped"))
-        need = 2 if live < int(cfg.get("pool_target", 100)) else 0  # 풀이 덜 찼으면 여럿이 좋다고 한 것만
-        got = pick(pool, n, need)
-        if len(got) < n:
-            print(f"합의된 후보 부족({len(got)}/{n}) — 새 후보부터 채운다(풀 채우기 task)", file=sys.stderr)
-            got = []
+        got = pick(pool, n)
         ids = {c["id"] for c in got}
         for c in pool:
             if c["id"] in ids:
                 c["picked"] = dt.date.today().isoformat()
         save(pool)
+        if len(got) < n:
+            print(f"통과작 {len(got)}/{n} — 모자란 자리는 비운다. 다음은 고쳐서 재심사(revise-list)·새 후보 채우기", file=sys.stderr)
         print(json.dumps(got, ensure_ascii=False, indent=1))
     elif cmd == "list":
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 20
-        for c in sorted((c for c in pool if not c.get("dropped")), key=cross_key, reverse=True)[:n]:
-            g, med, _ = cross_key(c)
-            print(f"{total(c):2}/30 좋다{g} 중앙{med:2} {'*' if c.get('picked') else ' '} {c['id']:30} [{c['part']['type']}] {c['hook']}")
+        for c in sorted((c for c in pool if c.get("status") != "drop"), key=lambda c: (c.get("status") == "pass", c.get("elo", 0)), reverse=True)[:n]:
+            v = "·".join(str(x) for x in (c.get("votes") or {}).values())
+            print(f"{(c.get('status') or 'new'):6} elo{c.get('elo', '-')!s:>7} [{v}] {'*' if c.get('picked') else ' '} {c['id']:28} [{c['part']['type']}] {c['hook']}")
     else:
         print(__doc__)
         sys.exit(2)

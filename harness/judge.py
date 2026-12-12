@@ -112,10 +112,31 @@ def main() -> None:
                   "vs": f"{r['benchmark']} p{r['percentile']}",
                   "metrics": {m: {"mine": a, "benchmark": b} for m, (a, b) in pairs.items()}}
     gpath.write_text(json.dumps(g, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if verdict in ("keep", "kill"):
+        feed_back(slug, g, verdict)
     if "--json" in sys.argv:
         print(json.dumps(g["judge"], ensure_ascii=False))
     else:
         print(f"{slug}: {verdict} — " + " · ".join(f"{m} {a} vs {b}" for m, (a, b) in pairs.items()))
+
+
+def feed_back(slug: str, g: dict, verdict: str) -> None:
+    """출시 결과를 후보 풀에 되돌린다 — 심사 AI 보정(rating.calibrate)과 다음 심사의 눈금(anchors.jsonl)."""
+    pool_p = ROOT / "docs" / "refs" / "candidates.jsonl"
+    if not pool_p.exists():
+        return
+    pool = [json.loads(l) for l in pool_p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    c = next((x for x in pool if x["id"] == (g.get("candidate") or slug)), None)
+    if not c:
+        return
+    c["outcome"] = {"verdict": verdict, "at": g["judge"]["at"], "metrics": g["judge"]["metrics"]}
+    pool_p.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in pool), encoding="utf-8")
+    m = " · ".join(f"{k} {v['mine']} (장르 중앙 {v['benchmark']})" for k, v in g["judge"]["metrics"].items())
+    anc = {"name": f"우리 게임 {slug}", "facts": f"{c['hook']} — 심사 점수 {c.get('votes')}",
+           "outcome": f"{'성공(keep)' if verdict == 'keep' else '실패(kill)'}: {m}", "own": True}
+    a = ROOT / "docs" / "refs" / "anchors.jsonl"
+    rows = [l for l in (a.read_text(encoding="utf-8").splitlines() if a.exists() else []) if f'"우리 게임 {slug}"' not in l]
+    a.write_text("".join(r + "\n" for r in rows) + json.dumps(anc, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

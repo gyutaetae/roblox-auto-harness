@@ -191,27 +191,49 @@ class CandidatesTest(unittest.TestCase):
         self.assertTrue(check(self.cand("e", "A", "A", "clock", "dig"), []))      # 같은 원작
         pool = [a, self.cand("f", "C", "D", "tension", "dig"), self.cand("g", "E", "F", "clock", "fish"),
                 self.cand("h", "G", "H", "social", "plant"), self.cand("i", "I", "J", "social", "mine")]
+        for c in pool:
+            c["status"] = "pass"
         got = pick(pool, 4)
         self.assertEqual(len({c["part"]["type"] for c in got}), 3)
         self.assertEqual(len({c["body"]["verb"] for c in got}), len(got))
 
-    def test_cross_rate_drops_and_orders(self):
+    def test_rating_decide_rule(self):
+        sys.path.insert(0, str(REPO / "harness"))
+        import rating as R
+        rule = R.rubric()["rule"]
+        self.assertEqual(R.decide({"a": 6, "b": 6, "c": 7, "d": 6}, 0, rule), "pass")      # 첫 MVP 같은 점수
+        self.assertEqual(R.decide({"a": 4, "b": 2, "c": 4, "d": 4}, 0, rule), "revise")      # 바닥(4 이하)이 있어 pass 불가 → 고칠 차례
+        self.assertEqual(R.decide({"a": 2, "b": 3, "c": 3, "d": 3}, 0, rule), "drop")
+        self.assertEqual(R.decide({"a": 5, "b": 6, "c": 5, "d": 6}, 0, rule), "revise")
+        self.assertEqual(R.decide({"a": 5, "b": 6, "c": 5, "d": 6}, 2, rule), "drop")      # 두 번 고쳐도 안 되면
+        self.assertEqual(R.decide({"a": 9, "b": 9, "c": 9, "d": 4}, 0, rule), "revise")    # 바닥 점수
+        # 출시 결과를 잘 맞힌 AI 표는 무겁다
+        self.assertEqual(R.decide({"a": 6, "b": 6, "c": 5, "d": 5}, 0, rule, {"a": 1.5, "b": 1.5}), "pass")
+
+    def test_rate_revise_and_tourney(self):
         sys.path.insert(0, str(REPO / "harness"))
         import candidates as C
-        a = self.cand("aa-good", "g1", "g2", "clock", "dig")
-        b = self.cand("bb-bad", "g3", "g4", "social", "throw")
-        a["score"] = b["score"] = {k: 2 for k in C.WEIGHTS}
-        fake = {"codex": {"aa-good": 8, "bb-bad": 2}, "grok": {"aa-good": 9, "bb-bad": 1},
-                "gemini": {"aa-good": 7, "bb-bad": 3}, "second": {}}
-        orig = C.ask_one
-        C.ask_one = lambda who, batch: fake[who]
-        try:
-            pool = [a, b]
-            n, dropped = C.rate(pool)
-        finally:
-            C.ask_one = orig
-        self.assertEqual((n, dropped), (2, ["bb-bad"]))
-        self.assertEqual([c["id"] for c in C.pick(pool, 3, need_good=2)], ["aa-good"])
+        import rating as R
+        rb = R.rubric()
+        good = {c["key"]: 7 for c in rb["criteria"]}
+        mid = {c["key"]: 5 for c in rb["criteria"]}
+        def fake(who, prompt):
+            if '"p0"' in prompt:
+                return '{"p0": "A"}' if prompt.index("aa-one") < prompt.index("bb-two") else '{"p0": "B"}'
+            out = {}
+            for cid in ("aa-one", "bb-two", "cc-mid"):
+                if cid in prompt:
+                    out[cid] = {**(mid if cid == "cc-mid" else good), "weak": "약점"}
+            return json.dumps(out)
+        pool = [self.cand(i, f"g{n}", f"h{n}", t, v) for n, (i, t, v) in enumerate(
+            [("aa-one", "clock", "dig"), ("bb-two", "social", "throw"), ("cc-mid", "tension", "fish")])]
+        out = R.rate(pool, asker=fake)
+        self.assertEqual(sorted(out["pass"]), ["aa-one", "bb-two"])
+        self.assertEqual(out["revise"], ["cc-mid"])
+        self.assertNotIn("score", json.dumps(R.blind(pool[0])))                       # 블라인드
+        R.tourney(pool, rounds=1, asker=fake)
+        self.assertGreater(pool[0]["elo"], 1200)                                       # 두 순서 모두 aa 승
+        self.assertEqual([c["id"] for c in C.pick(pool, 3)], ["aa-one", "bb-two"])     # 통과작만, 모자라면 비움
 
 if __name__ == "__main__":
     unittest.main()
