@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -92,17 +93,22 @@ def main() -> None:
             record("ask", who=who, model=model, component=component, ok=False, seconds=0, reason="budget")
             print(f"(unavailable: second 사용량 상한 weekly {u.get('weekly')}% session {u.get('session')}%)")
             sys.exit(1)
-    cmd, env, out_file = build(who, prompt + READ_ONLY, images, model)
-    t0 = time.time()
-    try:
-        r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
-        text = Path(out_file).read_text(encoding="utf-8") if out_file and Path(out_file).exists() else r.stdout
-        ok = r.returncode == 0 and text.strip() != ""
-        if not ok:
-            text = f"(unavailable: rc={r.returncode} {(r.stderr or r.stdout).strip()[-300:]})"
-    except (OSError, subprocess.TimeoutExpired) as e:
-        ok, text = False, f"(unavailable: {type(e).__name__} {e})"[:400]
-    record("ask", who=who, model=model, component=component, ok=ok, seconds=round(time.time() - t0))
+    # 모델이 계정에서 빠지면(한도·요금제 변경) external.<who>.fallback_models 를 차례로 쓴다
+    tries = [model] + ([] if model else list(config().get("external", {}).get(who, {}).get("fallback_models", [])))
+    for m in tries:
+        cmd, env, out_file = build(who, prompt + READ_ONLY, images, m)
+        t0 = time.time()
+        try:
+            r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+            text = Path(out_file).read_text(encoding="utf-8") if out_file and Path(out_file).exists() else r.stdout
+            ok = r.returncode == 0 and text.strip() != ""
+            if not ok:
+                text = f"(unavailable: rc={r.returncode} {(r.stderr or r.stdout).strip()[-300:]})"
+        except (OSError, subprocess.TimeoutExpired) as e:
+            ok, text = False, f"(unavailable: {type(e).__name__} {e})"[:400]
+        record("ask", who=who, model=m, component=component, ok=ok, seconds=round(time.time() - t0))
+        if ok or not re.search(r"not supported|not found|unknown model|invalid model", text, re.I):
+            break
     print(text.strip())
 
 

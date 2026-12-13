@@ -13,7 +13,7 @@
     "max_fix": 2,
     "max_revisions": 2,
     "revise_min": 5,
-    "hit_bar": 5.99,
+    "hit_bar": 5.92,
     "hit_bar_mode": "avg",
     "peak_margin": 0.5,
     "why": "문턱 = 실제 히트작(이름 가림) 심사 점수 평균(candidates.py validate --save 가 갱신). 히트작만큼이면 출시, 조금 뒤처져도(peak_margin) 튀는 강점이 있으면 통과. 2026-12-13 v3 검증: 히트 4.8~7.2(평균 5.99, 상위3 6.63), 실패 ≤3.8.",

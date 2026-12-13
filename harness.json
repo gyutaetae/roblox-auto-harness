@@ -29,6 +29,9 @@
         "read-only",
         "-m",
         "gpt-6.2-sol"
+      ],
+      "fallback_models": [
+        "gpt-6-luna"
       ]
     },
     "grok": {

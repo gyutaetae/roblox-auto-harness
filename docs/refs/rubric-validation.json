@@ -2,106 +2,158 @@
  {
   "id": "h-fish",
   "truth": "hit",
-  "hook": "낚싯대를 던져 물고기 도감을 채우는데 섬을 옮길수록 손맛 미니게임이 어려워지고 희귀 어종이 나온다",
-  "verb": "낚시(찌 타이밍 미니게임)",
-  "stack": "물고기 도감·낚싯대·섬",
+  "hook": "낚싯대를 던져 물고기를 낚아 팔고, 더 좋은 낚싯대로 다른 섬의 물고기를 채운다",
+  "verb": "낚시(찌가 흔들리면 막대 안에 물고기를 붙잡는 타이밍 미니게임)",
+  "stack": "물고기 도감·낚싯대·갈 수 있는 섬",
   "part": {
    "type": "clock",
-   "what": "날씨·시간대마다 나오는 물고기가 바뀜, 숨은 장소"
+   "what": "섬과 시간대마다 잡히는 물고기가 다름"
   },
-  "first_minute": "부두에서 바로 낚싯대를 던져 첫 물고기를 낚아 판다",
-  "real": "Fisch"
+  "first_minute": "부두에서 바로 낚싯대를 던지고 미니게임으로 첫 물고기를 낚아 판다",
+  "real": "Fisch (2024-10) · 1인(WoozyNate, 스크립트·모델·맵 혼자, 약 4개월) · 최고 약 47만 CCU · https://devforum.roblox.com/t/creator-spotlight-woozynate-makes-a-splash-with-fisch/3269481"
  },
  {
   "id": "h-pilot",
   "truth": "hit",
   "hook": "비행기로 짐을 나르는데 짐이 말도 안 되게 크다",
-  "verb": "비행·짐 걸기",
-  "stack": "돈·더 큰 비행기",
+  "verb": "비행·짐 매달기",
+  "stack": "배달로 번 돈·더 큰 비행기",
   "part": {
    "type": "social",
    "what": "같이 배달하면 보너스"
   },
   "first_minute": "활주로에서 바로 이륙해 거대한 짐을 매달고 휘청이며 난다",
-  "real": "Crazy Pilots"
- },
- {
-  "id": "h-nextbot",
-  "truth": "hit",
-  "hook": "맵을 뛰어다니며 다가올수록 커지는 시끄러운 얼굴 괴물에게서 도망친다",
-  "verb": "달리기·점프로 도망",
-  "stack": "라운드 생존 기록·코인",
-  "part": {
-   "type": "social",
-   "what": "쓰러진 친구를 일으켜 세움"
-  },
-  "first_minute": "스폰하자마자 괴물 소리가 다가오고 바로 뛴다",
-  "real": "Evade"
- },
- {
-  "id": "h-rails",
-  "truth": "hit",
-  "hook": "기차를 몰아 좀비 황무지를 건너는데 연료와 탄약을 길에서 주워야 한다",
-  "verb": "기차 운전·약탈·사격",
-  "stack": "거리 기록·장비",
-  "part": {
-   "type": "tension",
-   "what": "밤이 오면 좀비 떼, 연료가 떨어지면 멈춤"
-  },
-  "first_minute": "친구들과 기차에 올라 바로 출발, 첫 마을에서 물건을 줍는다",
-  "real": "Dead Rails"
- },
- {
-  "id": "h-tower",
-  "truth": "hit",
-  "hook": "체크포인트 없는 무작위 탑을 제한 시간 안에 오른다",
-  "verb": "점프(오비)",
-  "stack": "코인·꾸미기",
-  "part": {
-   "type": "clock",
-   "what": "매 라운드 탑 구성이 바뀜"
-  },
-  "first_minute": "바로 첫 칸에 서서 점프를 시작한다",
-  "real": "Tower of Hell"
- },
- {
-  "id": "h-mm",
-  "truth": "hit",
-  "hook": "무작위로 살인자·보안관·무고한 사람 역할을 받아 서로를 추리한다",
-  "verb": "숨기·도망·추리",
-  "stack": "칼·총 꾸미기 수집",
-  "part": {
-   "type": "social",
-   "what": "역할 추리, 남이 내 판을 바꿈"
-  },
-  "first_minute": "로비에서 라운드가 시작되며 역할 카드가 뜬다",
-  "real": "Murder Mystery 2"
+  "real": "Crazy Pilots (출시 연도 미확인) · 1인(Bohdan Verteletskyi, 약 1개월) · 한 달 2천만 방문 · https://www.pocketgamer.biz/what-does-it-take-to-build-and-sustain-a-game-on-roblox/"
  },
  {
   "id": "h-bee",
   "truth": "hit",
-  "hook": "벌을 키워 꽃밭에서 꽃가루를 모아 꿀로 바꾸고 벌집을 키운다",
+  "hook": "벌을 데리고 꽃밭을 돌며 꽃가루를 모아 벌집에서 꿀로 바꾸고, 꿀로 벌을 늘린다",
   "verb": "꽃밭 걷기로 꽃가루 모으기",
-  "stack": "꿀·벌·장비",
+  "stack": "꿀·벌 수·도구·열리는 꽃밭",
   "part": {
    "type": "clock",
-   "what": "퀘스트·몬스터 재생성·시즌 이벤트"
+   "what": "NPC 퀘스트, 시간이 지나면 다시 생기는 몬스터"
   },
-  "first_minute": "벌 한 마리를 받고 바로 꽃밭을 걸으며 꽃가루가 찬다",
-  "real": "Bee Swarm Simulator"
+  "first_minute": "벌 한 마리를 받아 바로 앞 꽃밭을 걸으면 가방에 꽃가루가 찬다",
+  "real": "Bee Swarm Simulator (2018-03) · 1인(Onett, 기획·아트·작곡·프로그래밍, 약 3~4개월) · 방문 42.8억, 약 6.8만 CCU · https://devforum.roblox.com/t/--/282656/7 , https://rowatcher.com/news/from-bedroom-to-billions-how-solo-developers-built-roblox-empires"
  },
  {
-  "id": "h-anime",
+  "id": "h-mm",
   "truth": "hit",
-  "hook": "여러 애니풍 캐릭터를 모아 짧은 던전을 친구와 깨는 배우기 쉬운 액션",
-  "verb": "스킬 연타 전투",
-  "stack": "캐릭터·레벨",
+  "hook": "라운드마다 무작위로 살인자·보안관·일반인 역할을 받아 서로를 추리한다",
+  "verb": "숨기·도망·추리",
+  "stack": "라운드 승리·모은 코인",
   "part": {
    "type": "social",
-   "what": "4인 협동 던전"
+   "what": "누가 살인자인지 다른 사람 행동으로 추리"
   },
-  "first_minute": "캐릭터 하나 고르고 바로 던전에서 스킬을 쓴다",
-  "real": "Anime Dimensions"
+  "first_minute": "로비에서 라운드가 시작되고 자기 역할이 화면에 뜬다",
+  "real": "Murder Mystery 2 (2014) · 1인 출시(Nikilis, 16세), 지금은 소규모 스튜디오 · 방문 약 246억, 약 17만 CCU · https://rowatcher.com/news/from-bedroom-to-billions-how-solo-developers-built-roblox-empires (2차 출처)"
+ },
+ {
+  "id": "h-piggy",
+  "truth": "hit",
+  "hook": "한 명이 술래가 되어 쫓아오는 집에서 열쇠와 도구를 찾아 문을 열고 탈출한다",
+  "verb": "숨기·아이템 찾기·탈출",
+  "stack": "탈출 기록·꾸미기",
+  "part": {
+   "type": "tension",
+   "what": "술래에게 맞으면 탈락, 아이템은 한 번에 하나만 들 수 있음"
+  },
+  "first_minute": "집 안에서 시작하자마자 술래가 풀리고 방을 뒤지며 첫 아이템을 줍는다",
+  "real": "Piggy (2020-01) · 1인 실험으로 시작(MiniToon, NPC 길찾기 테스트), 이후 팀 · 방문 약 140억(추적 사이트), 최고 약 9.4만 CCU(추적 사이트) · https://devforum.roblox.com/t/level-up-spotlight-minitoon-inc/1439441 , https://rotrends.com/game/1516533665/Piggy"
+ },
+ {
+  "id": "h-flee",
+  "truth": "hit",
+  "hook": "괴물 1명 대 생존자 4명, 생존자는 컴퓨터를 해킹해 출구를 열고 괴물은 잡아 얼린다",
+  "verb": "해킹(타이밍 입력)·도망·구출",
+  "stack": "라운드 승리·코인",
+  "part": {
+   "type": "social",
+   "what": "얼린 동료를 풀어 줄 수 있음"
+  },
+  "first_minute": "라운드가 시작되면 역할이 정해지고 생존자는 가까운 컴퓨터로 달려간다",
+  "real": "Flee the Facility (2017-07) · 대부분 1인(MrWindy, 일부만 외주) · 출시 때 약 10 CCU에서 성장, 방문 약 59~61억, 최고 약 8~9만 CCU(추적 사이트) · https://devforum.roblox.com/t/--/282656/1 , https://www.rotrends.com/game/372226183/Flee-the-Facility"
+ },
+ {
+  "id": "h-town",
+  "truth": "hit",
+  "hook": "내 집을 짓고 동네 가게에서 일해 번 돈으로 집을 늘리고 꾸민다",
+  "verb": "건축·일하기(직업 미니게임)",
+  "stack": "돈·집·가구",
+  "part": {
+   "type": "clock",
+   "what": "배고픔·피로 같은 욕구가 시간이 지나면 줄어듦"
+  },
+  "first_minute": "빈 땅에서 짓기 모드를 열어 벽과 방을 놓는다",
+  "real": "Welcome to Bloxburg (2016, 유료 입장 25 Robux) · 1인(Coeptus, 대학 시절 여가 시간) · 방문 약 98.5억 · https://www.pocketgamer.biz/interview/67682/160-million-plays-with-roblox/ , https://rowatcher.com/news/from-bedroom-to-billions-how-solo-developers-built-roblox-empires"
+ },
+ {
+  "id": "h-disaster",
+  "truth": "hit",
+  "hook": "라운드마다 무작위 맵에 무작위 재난이 닥치고 끝까지 살아남는다",
+  "verb": "달리기·높은 곳 찾기로 피하기",
+  "stack": "생존 횟수",
+  "part": {
+   "type": "tension",
+   "what": "어떤 재난이 올지 라운드 시작 때만 알 수 있음"
+  },
+  "first_minute": "로비에서 맵으로 옮겨지고 재난 경고가 뜨면 바로 숨을 곳을 찾는다",
+  "real": "Natural Disaster Survival (2008, 정식판 2011) · 1인으로 기록(Stickmasterluke, 추적 사이트 기준·인터뷰 없음) · 2020-02 방문 10억, 지금 약 42~45억 · https://iiab.live/kiwix/content/wikipedia_en_all_maxi_2023-05/A/Natural_Disaster_Survival , https://rowatcher.com/games/65241"
+ },
+ {
+  "id": "h-fling",
+  "truth": "hit",
+  "hook": "맵의 물건과 사람을 마우스로 잡아 멀리 던지는 물리 놀이터",
+  "verb": "잡기·던지기",
+  "stack": "거의 없음(자유 놀이)",
+  "part": {
+   "type": "social",
+   "what": "다른 플레이어를 잡아 던지거나 던져짐"
+  },
+  "first_minute": "스폰하자마자 옆의 물건을 잡아 던져 본다",
+  "real": "Fling Things and People (2021-06) · 1인으로 알려짐(Horomori, 한 페이지는 공동 제작자 1명 더 적음) · 방문 약 28~37억, 최고 약 6.6만 CCU(추적 사이트) · https://rowatcher.com/games/2668101271/fling-things-and-people , https://www.rotrends.com/game/2668101271/Fling-Things-and-People"
+ },
+ {
+  "id": "h-donate",
+  "truth": "hit",
+  "hook": "가판대를 하나 차지해 문구를 쓰고 서 있으면 다른 사람이 Robux를 기부한다",
+  "verb": "가판대 꾸미기·돌아다니며 구경·기부",
+  "stack": "받은 Robux·기부한 액수",
+  "part": {
+   "type": "social",
+   "what": "다른 사람이 내 가판대를 보고 기부해야 쌓임"
+  },
+  "first_minute": "빈 가판대를 눌러 차지하고 문구를 적는다",
+  "real": "PLS DONATE (2022) · 대체로 1인(haz3mn, 2차 출처), 현재 크레딧은 기획 1·프로그래밍 2·맵 1 · 최고 CCU는 추적 사이트마다 5만~21만으로 엇갈림 · https://rowatcher.com/news/who-made-pls-donate-creator-owner-roblox , https://rotrends.com/game/3317679266/PLS-DONATE"
+ },
+ {
+  "id": "h-marker",
+  "truth": "hit",
+  "hook": "큰 맵 곳곳에 숨은 캐릭터를 찾아 하나씩 모은다",
+  "verb": "탐험·찾기",
+  "stack": "찾은 개수",
+  "part": {
+   "type": "tension",
+   "what": "일부는 퍼즐이나 어려운 길 끝에 숨어 있음"
+  },
+  "first_minute": "시작 방 근처에서 첫 캐릭터를 찾아 눌러 모은다",
+  "real": "Find the Markers (2021-11) · 주로 1인(MrMarkerMaker, 그룹 이름으로 배포) · 방문 6.7억(2023-12)~9.5억, 최고 약 1.35만 CCU(추적 사이트) · https://tvtropes.org/pmwiki/pmwiki.php/VideoGame/FindTheMarkers , https://rotrends.com/game/3056160040"
+ },
+ {
+  "id": "h-clinic",
+  "truth": "hit",
+  "hook": "작은 동물 병원에서 환자를 받아 맞는 약으로 치료하는데, 몇몇 환자는 몰래 변이체다",
+  "verb": "접수·관찰·치료",
+  "stack": "치료로 번 코인·근무 일수",
+  "part": {
+   "type": "tension",
+   "what": "변이체를 받으면 이상 현상, 정신력이 0이 되거나 환자 3명이 죽으면 근무 끝"
+  },
+  "first_minute": "친구와 병원에 들어가 첫 동물 환자를 접수하고 증상을 본다",
+  "real": "Animal Hospital (2026-05) · 1인 개발 후 친구들과 스튜디오(Roytt, 그룹 Animal Anomaly) · 첫 달 5.7만 CCU → 최고 약 74만(Rolimons)~130만(추적 사이트) CCU, 방문 20억 이상 · https://www.tubefilter.com/2026/09/09/roblox-developer-spotlight-series-20th-anniversary/ , https://www.gosugamers.net/entertainment/news/78741-animal-hospital-becomes-roblox-s-latest-horror-sensation-here-s-everything-you-need-to-know"
  },
  {
   "id": "f-rocket",
