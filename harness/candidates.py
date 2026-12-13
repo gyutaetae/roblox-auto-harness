@@ -185,6 +185,9 @@ def main() -> None:
             print(json.dumps({"id": c["id"], "elo": c.get("elo"), "hook": c["hook"], "body": c["body"], "part": c["part"],
                               "votes": c.get("votes")}, ensure_ascii=False))
     elif cmd == "pick":
+        if cfg.get("hold_pick"):
+            print("멈춤: harness.json scout.hold_pick — 사람이 문턱을 정하는 중. 새 묶음을 고르지 않는다(후보 고치기·조합·심사는 계속).")
+            sys.exit(3)
         out = rating.rate(pool)  # 고르기 전에 늘 심사 + 토너먼트
         if out:
             print("심사 결과 " + json.dumps(out, ensure_ascii=False), file=sys.stderr)
