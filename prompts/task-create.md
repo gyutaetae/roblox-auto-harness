@@ -26,13 +26,13 @@
   "phases": [
     { "phase": 0, "name": "data", "status": "pending" },
     { "phase": 1, "name": "build", "status": "pending" },
-    { "phase": 2, "name": "check", "status": "pending", "model": "claude-opus-5-5" }
+    { "phase": 2, "name": "check", "status": "pending", "model": "check" }
   ]
 }
 ```
 - `game` 은 필수. 러너가 이 값으로 고칠 수 있는 폴더·검사할 게임·배포 대상을 정한다(없으면 task 를 돌리지 않는다).
 - `done_when` 은 **기계가 확인할 수 있는 말 1~3개**(BDD 의 알맹이). 상태가 복잡할 때만 Given/When/Then 문장으로 쓴다.
-- phase 별 `model`·`account`(main|second)·`timeout_sec` 는 필요할 때만. 기본 모델은 harness.json.
+- phase 별 `model`·`account`(main|second)·`timeout_sec` 는 필요할 때만. `model` 은 **역할 이름**(build·check·plan·scout — harness.json `models` 가 실제 모델로 바꾼다)으로 적는다. 기본은 build.
 - `components_off` 는 비워 두면 러너가 실측 A/B 규칙으로 정한다. 손으로 정할 때만 적는다.
 
 ## 3. `tasks/{dir}/phase{N}.md` — 처음 보는 세션이 이것만 읽고 일할 수 있게

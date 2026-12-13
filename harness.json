@@ -137,6 +137,7 @@
     "main_weekly_max": 90,
     "model_weekly_max": 90,
     "second_weekly_max": 90,
-    "why": "주간 구독 사용량(%) 상한 — 메인이 넘으면 새 task 를 멈추고, 모델별(예: Fable) 한도가 넘으면 대체 모델부터, 두 번째 계정이 넘으면 심사에서 빠진다(3표로 진행)"
+    "why": "주간 구독 사용량(%) 상한 — claude: 메인이 넘으면 새 task 를 멈추고(러너가 agy 만 쓰면 안 막음), 모델별(예: Fable) 한도가 넘으면 대체 모델부터, 두 번째 계정이 넘으면 심사에서 빠진다(3표). agy: 모델 묶음(Gemini / Claude·GPT)의 남은 몫이 agy_min_left% 밑이면 대체 모델부터. models 의 이름은 phase 의 역할 이름(build·check…)과 옛 모델 이름의 별칭으로도 쓰인다; fallback 은 목록 가능",
+    "agy_min_left": 10
   }
 }

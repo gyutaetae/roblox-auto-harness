@@ -3,7 +3,8 @@
 
   python3 harness/ask.py <codex|grok|gemini|second> [--model 모델] [--component 이름] [--image 파일 ...] [-f 프롬프트파일 | "프롬프트"]
 
-- second = Claude 두 번째 계정(harness.json accounts.second, Opus 한 모델·한 역할만).
+- second = Claude 의 목소리. harness.json external.second 가 있으면 그 CLI(예: agy 로 Claude Opus), 없으면 두 번째 Claude 계정(accounts.second).
+- external 의 cmd 가 agy(Antigravity CLI)면 `--model` 로 Gemini·Claude 어느 모델이든 같은 방식으로 부른다.
 - 실패해도 막지 않는다: 답 대신 `(unavailable: 이유)` 를 찍고 exit 0 — 부른 쪽은 그 목소리 없이 계속한다.
 - 호출마다 .harness/metrics.jsonl 에 type=ask 로 남겨 `run.py measure` 가 구성요소별 사용량을 센다.
 """
@@ -28,8 +29,9 @@ READ_ONLY = ("\n\n[규칙] 너는 검토자다. 파일을 고치거나 명령으
 
 def build(who: str, prompt: str, images: list[str], model: str = "") -> tuple[list[str], dict, str | None]:
     cfg = config()
+    ext = cfg.get("external", {}).get(who)
     if model:
-        if who == "second":
+        if who == "second" and not ext:
             cfg.setdefault("accounts", {}).setdefault("second", {})["model"] = model
         elif who == "codex":
             c = list(cfg["external"]["codex"]["cmd"])
@@ -40,7 +42,7 @@ def build(who: str, prompt: str, images: list[str], model: str = "") -> tuple[li
     out_file = None
     if images:
         prompt += "\n\n살펴볼 이미지 파일: " + ", ".join(images)
-    if who == "second":
+    if who == "second" and not ext:
         acc = cfg.get("accounts", {}).get("second", {})
         env["CLAUDE_CONFIG_DIR"] = os.path.expanduser(acc.get("config_dir", "~/.claude-pro2"))
         cmd = [os.environ.get("CLAUDE_BIN", "claude"), "-p", prompt, "--model", acc.get("model", "claude-opus-5-5"),
@@ -54,8 +56,7 @@ def build(who: str, prompt: str, images: list[str], model: str = "") -> tuple[li
     elif who == "grok":
         ext = cfg["external"]["grok"]
         cmd = list(ext["cmd"]) + (["-m", ext["model"]] if ext.get("model") else []) + [prompt]
-    elif who == "gemini":
-        ext = cfg["external"]["gemini"]
+    elif ext and Path(ext["cmd"][0]).name == "agy":  # gemini·second 등 — agy 는 모델만 바꿔 부른다
         cmd = list(ext["cmd"]) + (["--model", ext["model"]] if ext.get("model") else [])
         for d in {str(Path(im).resolve().parent) for im in images}:
             cmd += ["--add-dir", d]
@@ -86,7 +87,7 @@ def main() -> None:
         else:
             prompt = (prompt + " " + a).strip(); i += 1
     cap = config().get("budget", {}).get("second_weekly_max")
-    if who == "second" and cap:
+    if who == "second" and cap and "second" not in config().get("external", {}):
         from run import claude_usage
         u = claude_usage("second")
         if u.get("weekly", 0) >= cap or u.get("session", 0) >= 98:  # 두 번째 계정 몫을 다 쓰면 빠진다(심사는 3표로도 된다)

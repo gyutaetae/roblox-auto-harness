@@ -36,7 +36,7 @@ ATTENTION = TASKS / "ATTENTION.md"
 STOP = TASKS / "STOP"
 CONT_MARK = "## 이어서 하기 (러너가 붙임)"
 LIMIT_KEYS = ("usage limit", "limit reached", "hit your", "rate_limit", "rate limit", "weekly limit",
-              "5-hour limit", "quota", "credit balance")
+              "5-hour limit", "quota", "credit balance", "usage credits", "exhausted")
 SECRET_NAME_RE = re.compile(r"(^|/)(\.env(\..+)?|.*\.pem|.*\.key|id_rsa.*|credentials.*\.json|roblox\.json)$")
 SECRET_OK_RE = re.compile(r"\.env\.example$")
 SECRET_TEXT_RE = re.compile(r"(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
@@ -257,8 +257,44 @@ def gate(task_dir: Path) -> str | None:
 # ---------------------------------------------------------------- claude 호출
 
 def claude_cmd(model: str, prompt: str) -> list[str]:
+    """모델 이름이 `agy:` 로 시작하면 Antigravity CLI(agy — 구글 구독으로 Gemini·Claude 를 돌린다), 아니면 claude CLI."""
+    if model.startswith("agy:"):
+        return [os.environ.get("AGY_BIN", "agy"), "-p", prompt, "--model", model[4:], "--mode", "auto",
+                "--dangerously-skip-permissions", "--output-format", "json"]
     return [os.environ.get("CLAUDE_BIN", "claude"), "-p", "--dangerously-skip-permissions",
             "--model", model, "--output-format", "json", prompt]
+
+
+def agy_usage() -> dict:
+    """agy 구독의 남은 몫(%) — {"gemini": {"weekly": 73, "session": 59}, "claude": {…}}. 못 읽으면 {}."""
+    if os.environ.get("AGY_BIN"):  # 가짜 agy(테스트)
+        return {}
+    hit = _USAGE.get("agy")
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    try:
+        txt = subprocess.run(["agy", "usage"], capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return hit[1] if hit else {}
+    out: dict = {}
+    for line in txt.splitlines():
+        m = re.match(r"(Gemini|Claude)\b.*?\t(Weekly|Five Hour) Limit Remaining\t(\d+)%", line)
+        if m:
+            out.setdefault(m.group(1).lower(), {})["weekly" if m.group(2) == "Weekly" else "session"] = int(m.group(3))
+    _USAGE["agy"] = (time.time(), out)
+    return out
+
+
+def over_cap(model: str, account: str) -> bool:
+    """이 모델의 몫이 상한에 닿았나 — claude 는 모델별 주간 한도(budget.model_weekly_max),
+    agy 는 모델 묶음(Gemini / Claude·GPT)의 남은 몫이 budget.agy_min_left(%) 밑이거나 5시간 몫이 바닥."""
+    b = config().get("budget", {})
+    if model.startswith("agy:"):
+        pool = agy_usage().get("gemini" if "gemini" in model else "claude", {})
+        return pool.get("weekly", 100) < b.get("agy_min_left", 10) or pool.get("session", 100) < 2
+    cap = b.get("model_weekly_max")
+    return bool(cap) and any(k in model.lower() and v >= cap for k, v in claude_usage(account).items()
+                             if k not in ("weekly", "session", "resets"))
 
 
 def account_env(account: str) -> dict:
@@ -304,9 +340,10 @@ def claude_usage(account: str = "main") -> dict:
 def budget_wait() -> int:
     """메인 계정 주간 사용량이 budget.main_weekly_max(%) 이상이면 새 작업을 시작하지 않는다 — 사람이 쓸 몫을 남긴다.
     기다릴 초(0 = 진행)."""
-    cap = config().get("budget", {}).get("main_weekly_max")
-    if not cap:
-        return 0
+    cfg = config()
+    cap = cfg.get("budget", {}).get("main_weekly_max")
+    if not cap or all(str(m).startswith("agy:") for k, m in cfg.get("models", {}).items() if k != "fallback"):
+        return 0  # 러너가 claude 구독을 안 쓰면 막을 이유가 없다
     u = claude_usage("main")
     if u.get("weekly", 0) < cap:
         return 0
@@ -336,13 +373,10 @@ def reset_wait_sec(text: str) -> int:
 
 def call_claude(prompt: str, model: str, account: str = "main", timeout: int = 3600) -> dict:
     """claude -p 한 번. 한도면 대체 모델 → 그래도 한도면 초기화까지 기다렸다 다시. 결과 dict(+meta)."""
-    fallback = config().get("models", {}).get("fallback", "claude-opus-5-5")
-    models = [model] + ([fallback] if fallback != model else [])
-    cap = config().get("budget", {}).get("model_weekly_max")
-    if cap and fallback != model:  # 모델별 주간 한도(예: Fable)가 상한에 닿았으면 대체 모델부터
-        u = claude_usage(account)
-        if any(k in model.lower() and v >= cap for k, v in u.items() if k not in ("weekly", "session", "resets")):
-            models = [fallback, model]
+    fb = config().get("models", {}).get("fallback", "claude-opus-5-5")
+    models = [model] + [f for f in ([fb] if isinstance(fb, str) else fb) if f != model]
+    models.sort(key=lambda m: over_cap(m, account))  # 몫이 상한에 닿은 모델은 뒤로(대체 모델부터)
+    last = ""
     while True:
         for m in models:
             t0 = time.time()
@@ -358,6 +392,8 @@ def call_claude(prompt: str, model: str, account: str = "main", timeout: int = 3
                 meta.update(cost_usd=j.get("total_cost_usd"), turns=j.get("num_turns"),
                             in_tokens=(j.get("usage") or {}).get("input_tokens"),
                             out_tokens=(j.get("usage") or {}).get("output_tokens"))
+                if m.startswith("agy:") and j.get("status") not in (None, "SUCCESS") and rc == 0:
+                    rc = meta["rc"] = 1  # agy 는 실패해도 0 으로 끝날 수 있다
             except (ValueError, NameError):
                 pass
             if hit_limit(out) and rc != 0:
@@ -458,10 +494,11 @@ def run_task(task_dir: str) -> str:
             return "completed"
         n = phase["phase"]
         pfile = tdir / f"phase{n}.md"
-        model = phase.get("model") or idx.get("model") or cfg.get("models", {}).get("build", "claude-fable-5-2")
+        model = phase.get("model") or idx.get("model") or "build"
         account = phase.get("account", "main")
         if account != "main":
             model = cfg.get("accounts", {}).get(account, {}).get("model", model)
+        model = cfg.get("models", {}).get(model, model)  # 역할 이름(build·check…)이나 옛 모델 이름 → harness.json models 의 실제 모델
         timeout = int(phase.get("timeout_sec") or cfg.get("phase", {}).get("timeout_sec", 3600))
         log(f"{task_dir} phase {n} {phase.get('name', '')}: {model}/{account}")
         res = call_claude(preamble(task_dir, off) + pfile.read_text(encoding="utf-8"), model, account, timeout)

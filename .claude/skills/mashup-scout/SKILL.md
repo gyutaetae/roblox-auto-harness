@@ -92,7 +92,7 @@ description: 유행하는 게임 두 개의 구조를 섞은 새 게임 후보�
 
 ## 8. 후보 풀 — 사람 없이 계속 채운다
 - 풀은 `docs/refs/candidates.jsonl` 한 곳뿐이다. 넣고 빼는 일은 `harness/candidates.py` 만 한다(손으로 고치지 않는다).
-- 풀이 목표(`harness.json` scout.pool_target, 기본 100)보다 작으면 next-task 가 채우기 task 를 만든다. task 하나에 `scout.per_task` 개(기본 10)씩 만들고, 모델은 `models.scout`(기본 Fable)를 쓴다.
+- 풀이 목표(`harness.json` scout.pool_target, 기본 100)보다 작으면 next-task 가 채우기 task 를 만든다. task 하나에 `scout.per_task` 개(기본 10)씩 만들고, 모델은 `models.scout` 를 쓴다.
 - 한 채우기 task 의 순서 (계속 경쟁시켜 가장 가능성 높은 것만 남긴다)
   1. **고칠 차례부터:** `candidates.py revise-list` 를 본다.
      - `rescue` 가 있으면(뚜렷한 강점이 있는데 약한 항목 때문에 떨어진 것): **강점은 건드리지 말고 `rescue.fix` 항목만** `docs/refs/strengths.md` 의 그 항목 장치로 보강한다.

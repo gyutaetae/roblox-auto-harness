@@ -94,6 +94,24 @@ class HarnessTest(unittest.TestCase):
     def metrics(self):
         return [json.loads(l) for l in (self.tmp / ".harness/metrics.jsonl").read_text().splitlines()]
 
+    def test_agy_backend_falls_back_when_pool_exhausted(self):
+        """`agy:` 모델은 agy CLI 로 — 몫이 바닥난 답(status≠SUCCESS + quota)이면 다음 대체 모델로 넘어간다."""
+        fake = self.tmp / "fake-agy"
+        fake.write_text("#!/bin/sh\necho \"$@\" >> agy-calls.log\ncase \"$*\" in *dead*) echo '{\"status\":\"ERROR\",\"response\":\"weekly quota exhausted\"}';; "
+                        "*) echo '{\"status\":\"SUCCESS\",\"response\":\"hi\",\"num_turns\":2,\"usage\":{\"input_tokens\":5,\"output_tokens\":7}}';; esac\n")
+        fake.chmod(0o755)
+        cfg = json.loads((self.tmp / "harness.json").read_text())
+        cfg["models"]["fallback"] = ["agy:good"]
+        (self.tmp / "harness.json").write_text(json.dumps(cfg))
+        r = subprocess.run([sys.executable, "-c", "import sys,json; sys.path.insert(0,'harness'); import run; "
+                            "print(json.dumps(run.call_claude('p', 'agy:dead')['meta']))"],
+                           cwd=self.tmp, env={**self.env, "AGY_BIN": str(fake)}, capture_output=True, text=True)
+        meta = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual((meta["model"], meta["rc"], meta["turns"], meta["out_tokens"]), ("agy:good", 0, 2, 7))
+        calls = (self.tmp / "agy-calls.log").read_text()
+        self.assertIn("--model dead", calls)
+        self.assertIn("--model good --mode auto", calls)
+
     def test_happy_path_completes_and_commits_each_phase(self):
         r = self.run_task("1-first")
         self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)

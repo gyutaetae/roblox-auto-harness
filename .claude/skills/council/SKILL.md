@@ -22,7 +22,7 @@ python3 harness/ask.py gemini --model gemini-4-carbon-high --component council -
 wait
 ```
 각 목소리에 요구하는 답 모양: 입장(1~2문장) · 이유 3개 · 가장 큰 위험 · 남들이 놓칠 한 가지 — 300단어 이내.
-한 목소리가 `(unavailable…)` 이면 그 목소리 없이 계속한다(두 개 이상 빠지면 Claude 서브에이전트로 그 렌즈를 대신).
+한 목소리가 `(unavailable…)` 이면 그 목소리 없이 계속한다(두 개 이상 빠지면 `ask.py second` 에 그 렌즈를 맡긴다).
 
 ## 4. 종합 (치우침 막기)
 - 다른 의견을 버릴 땐 이유를 적는다. 다른 의견 때문에 내 추천이 바뀌었으면 그렇다고 적는다.
