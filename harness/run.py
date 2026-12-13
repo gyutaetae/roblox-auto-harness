@@ -269,6 +269,55 @@ def account_env(account: str) -> dict:
     return env
 
 
+_USAGE: dict[str, tuple[float, dict]] = {}
+
+
+def claude_usage(account: str = "main") -> dict:
+    """구독 사용량(%) — {"weekly": 44.4, "fable": 44.7, "session": 12.0, "resets": "…"}. 로그인 토큰으로 Anthropic 사용량 API.
+    못 읽으면 {} (그때는 막지 않는다 — 한도에 닿으면 call_claude 가 원래대로 기다린다)."""
+    import urllib.request
+    if os.environ.get("CLAUDE_BIN"):  # 가짜 claude(테스트)면 구독 사용량이 없다
+        return {}
+    hit = _USAGE.get(account)
+    if hit and time.time() - hit[0] < 600:  # 10분 안에 다시 묻지 않는다(자주 물으면 429)
+        return hit[1]
+    d = config().get("accounts", {}).get(account, {}).get("config_dir") or os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude"
+    try:
+        tok = json.loads(Path(os.path.expanduser(d), ".credentials.json").read_text())["claudeAiOauth"]["accessToken"]
+        req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage",
+                                     headers={"Authorization": "Bearer " + tok, "anthropic-beta": "oauth-2025-04-20"})
+        r = json.load(urllib.request.urlopen(req, timeout=20))
+    except Exception:  # noqa: BLE001 — 못 읽으면 마지막으로 읽은 값(없으면 막지 않는다)
+        return hit[1] if hit else {}
+    out: dict = {}
+    for lim in r.get("limits") or []:
+        name = (((lim.get("scope") or {}).get("model") or {}).get("display_name") or "").lower()
+        key = {"weekly_all": "weekly", "session": "session"}.get(lim.get("kind"), name if lim.get("kind") == "weekly_scoped" else "")
+        if key:
+            out[key] = float(lim.get("percent_precise") or lim.get("percent") or 0)
+            if key == "weekly":
+                out["resets"] = lim.get("resets_at")
+    _USAGE[account] = (time.time(), out)
+    return out
+
+
+def budget_wait() -> int:
+    """메인 계정 주간 사용량이 budget.main_weekly_max(%) 이상이면 새 작업을 시작하지 않는다 — 사람이 쓸 몫을 남긴다.
+    기다릴 초(0 = 진행)."""
+    cap = config().get("budget", {}).get("main_weekly_max")
+    if not cap:
+        return 0
+    u = claude_usage("main")
+    if u.get("weekly", 0) < cap:
+        return 0
+    try:
+        left = int((dt.datetime.fromisoformat(u["resets"]) - dt.datetime.now(dt.timezone.utc)).total_seconds())
+    except (KeyError, TypeError, ValueError):
+        left = 3600
+    log(f"사용량 상한: 메인 주간 {u['weekly']:.0f}% ≥ {cap}% — 새 작업 멈춤(초기화까지 {max(left, 0) // 3600}시간)")
+    return max(600, min(left + 120, 3600))  # 한 시간마다 다시 본다
+
+
 def hit_limit(text: str) -> bool:
     t = text.lower()
     return any(k in t for k in LIMIT_KEYS) and ("limit" in t or "quota" in t or "credit" in t)
@@ -289,6 +338,11 @@ def call_claude(prompt: str, model: str, account: str = "main", timeout: int = 3
     """claude -p 한 번. 한도면 대체 모델 → 그래도 한도면 초기화까지 기다렸다 다시. 결과 dict(+meta)."""
     fallback = config().get("models", {}).get("fallback", "claude-opus-5-5")
     models = [model] + ([fallback] if fallback != model else [])
+    cap = config().get("budget", {}).get("model_weekly_max")
+    if cap and fallback != model:  # 모델별 주간 한도(예: Fable)가 상한에 닿았으면 대체 모델부터
+        u = claude_usage(account)
+        if any(k in model.lower() and v >= cap for k, v in u.items() if k not in ("weekly", "session", "resets")):
+            models = [fallback, model]
     while True:
         for m in models:
             t0 = time.time()
@@ -514,6 +568,10 @@ def loop() -> None:
         if STOP.exists():
             log("STOP 파일 — 대기")
             time.sleep(60)
+            continue
+        wait = budget_wait()
+        if wait:
+            time.sleep(wait)
             continue
         todo = pending_tasks()
         if todo:

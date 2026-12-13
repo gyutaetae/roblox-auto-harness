@@ -221,7 +221,7 @@ class CandidatesTest(unittest.TestCase):
         R.apply_decision(easy, rule)
         self.assertNotIn("rescue", easy)                                                    # 첫 60초만 높은 건 강점 아님
 
-    def test_rate_revise_and_tourney(self):
+    def test_rate_revise_and_pick_by_lead(self):
         sys.path.insert(0, str(REPO / "harness"))
         import candidates as C
         import rating as R
@@ -229,8 +229,6 @@ class CandidatesTest(unittest.TestCase):
         good = {c["key"]: 7 for c in rb["criteria"]}
         mid = {c["key"]: 5 for c in rb["criteria"]}
         def fake(who, prompt):
-            if '"p0"' in prompt:
-                return '{"p0": "A"}' if prompt.index("aa-one") < prompt.index("bb-two") else '{"p0": "B"}'
             out = {}
             for cid in ("aa-one", "bb-two", "cc-mid"):
                 if cid in prompt:
@@ -242,9 +240,8 @@ class CandidatesTest(unittest.TestCase):
         self.assertEqual(sorted(out["pass"]), ["aa-one", "bb-two"])
         self.assertEqual(out["revise"], ["cc-mid"])
         self.assertNotIn("score", json.dumps(R.blind(pool[0])))                       # 블라인드
-        R.tourney(pool, rounds=1, asker=fake)
-        self.assertGreater(pool[0]["elo"], 1200)                                       # 두 순서 모두 aa 승
-        self.assertEqual([c["id"] for c in C.pick(pool, 3)], ["aa-one", "bb-two"])     # 통과작만, 모자라면 비움
+        pool[1]["median"] = 7.5                                                         # 히트작 평균보다 더 위인 것부터
+        self.assertEqual([c["id"] for c in C.pick(pool, 3)], ["bb-two", "aa-one"])     # 통과작만, 모자라면 비움
 
     def test_bar_is_hits_judged_in_same_run(self):
         sys.path.insert(0, str(REPO / "harness"))
@@ -273,27 +270,44 @@ class CandidatesTest(unittest.TestCase):
         def fake_for(scores):  # scores: {tag: 점수}
             def fake(who, prompt):
                 if "1년 뒤" in prompt:
-                    return json.dumps({"causes": [{"why": "빈 서버", "criterion": "solo", "fix_a": "a", "fix_b": "b"}],
+                    return json.dumps({"causes": [{"why": "빈 서버", "criterion": "solo", "fix": "a"}],
                                        "strength": "s", "amplify": "x"})
                 return json.dumps({f"aa-one--{t}": {**{k: v for k in keys}, "weak": "w"} for t, v in scores.items()
                                    if f"aa-one--{t}" in prompt})
             return fake
         c = self.cand("aa-one", "A", "B", "clock", "dig")
-        c.update(status="pass", median=6.0, elo=1250)
+        c.update(status="pass", median=6.0)
         self.assertEqual(len(R.premortem(c, asker=fake_for({}))), 4)
-        v1, v2 = {**self.cand("aa-one", "A", "B", "clock", "dig"), "hook": "고친 판 하나", "fork": "1A"}, \
-                 {**self.cand("aa-one", "A", "B", "clock", "dig"), "hook": "고친 판 둘", "fork": "1B"}
+        v1, v2 = {**self.cand("aa-one", "A", "B", "clock", "dig"), "hook": "고친 판 하나"}, \
+                 {**self.cand("aa-one", "A", "B", "clock", "dig"), "hook": "고친 판 둘"}
         res = R.compare_variants(c, [v1, v2], asker=fake_for({"v0": 6, "v1": 6, "v2": 7}))
         self.assertTrue(res["adopted"])
         self.assertEqual(res["winner"], "v2")
         self.assertEqual(C.adopt(c, res, [v1, v2]), "pass")
         self.assertEqual(c["hook"], "고친 판 둘")
-        self.assertEqual(c["elo"], 1250)                                             # 토너먼트 순위는 그대로
         self.assertEqual(C.need_premortem([c]), [])
         d = self.cand("bb-two", "C", "D", "social", "fish")
         self.assertEqual(C.need_premortem([d]), ["bb-two"])                          # 안 했으면 pick 이 막는다
         same = R.compare_variants(c, [v1], asker=fake_for({"v0": 6, "v1": 6}))       # 흔들림 범위 안이면 원판
         self.assertFalse(same["adopted"])
+
+    def test_gate_stats_and_prune_rule(self):
+        sys.path.insert(0, str(REPO / "harness"))
+        import candidates as C
+        log = Path(tempfile.mkdtemp()) / "gate-stats.jsonl"
+        old, C.GATE_LOG = C.GATE_LOG, log
+        try:
+            for i in range(3):
+                c = self.cand(f"x{i}", "A", "B", "clock", "dig")
+                if i == 0:
+                    c["gates"]["G7"]["pass"] = False
+                C.log_gates(c, C.check(c, []))
+            C.log_gates(self.cand("x1", "A", "B", "clock", "dig"), [])                     # 같은 후보 다시 넣어도 한 번
+            st = C.gate_stats()
+        finally:
+            C.GATE_LOG = old
+        self.assertEqual(st["G7"], {"seen": 3, "caught": 1})
+        self.assertEqual(st["G1"], {"seen": 3, "caught": 0})
 
 if __name__ == "__main__":
     unittest.main()

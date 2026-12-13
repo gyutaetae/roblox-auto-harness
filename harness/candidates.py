@@ -6,14 +6,14 @@
   python3 harness/candidates.py rate                채점표 교차 심사(rating.py) → pass | revise | drop
   python3 harness/candidates.py revise-list         고칠 차례인 후보와 심사 AI 들의 약점
   python3 harness/candidates.py validate [--save]   채점표 검증(실제 성공·실패작을 가리고 심사), --save 면 문턱을 히트작 평균으로
-  python3 harness/candidates.py tourney             pass 후보끼리 짝 비교(Elo)
-  python3 harness/candidates.py top [N]             Elo 상위(섞기 재료)
+  python3 harness/candidates.py top [N]             히트작 평균보다 많이 위인 순(섞기 재료)
+  python3 harness/candidates.py gates [--prune]     관문별 실측(몇 개를 걸렀나). --prune 이면 30개 넘게 보고 하나도 못 거른 관문을 harness.json 에서 뺀다
   python3 harness/candidates.py status              풀 크기 · 상태별 개수 · 부품 종류별 개수
-  python3 harness/candidates.py pick [N]            심사 → 토너먼트 → pass 만 Elo 순으로 묶음 N개(모자라면 비운다).
+  python3 harness/candidates.py pick [N]            심사 → pass 만 (중앙값 - 같은 심사 히트작 평균) 순으로 묶음 N개(모자라면 비운다).
                                                     고른 것 중 사전부검 안 한 게 있으면 고르지 않고 그 id 를 찍고 exit 4
-  python3 harness/candidates.py premortem <id>      사전부검: 심사 AI 4개가 "망했다면 왜" 이유 3개·갈래 A/B·강점 키우기(docs/refs/premortem/<id>.json)
-  python3 harness/candidates.py variants <id> <변형판.json>...   원판+변형판(최대 8)을 한 심사로 비교, 0.3 이상 오른 판만 채택
-  python3 harness/candidates.py list [N]            상태·Elo 순
+  python3 harness/candidates.py premortem <id>      사전부검: 심사 AI 4개가 "망했다면 왜" 이유 3개·고치는 길·강점 키우기(docs/refs/premortem/<id>.json)
+  python3 harness/candidates.py variants <id> <고친판.json>   원판과 고친 판 하나를 히트작과 같은 심사로 비교, 0.3 이상 오를 때만 채택
+  python3 harness/candidates.py list [N]            상태·점수 순
 
 후보 JSON 모양:
 {
@@ -40,7 +40,42 @@ POOL = ROOT / "docs" / "refs" / "candidates.jsonl"
 WEIGHTS = {"d1": 3, "social": 2, "ladder": 2, "show": 1, "novel": 1, "cheap": 1}
 PART_TYPES = ("tension", "clock", "social")
 GATES = ("G1", "G3", "G5", "G6", "G7")  # 하나라도 실패면 탈락 — 나중에 못 고치거나 위험한 것만. G2(첫 재미)·G4(시장)·G8(모바일 터치)은 채점표(first60·twist)로
+PROTECTED = ("G5", "G6")  # 법·정책 위험 — 드물게 걸려도 빼지 않는다
+GATE_LOG = ROOT / "docs" / "refs" / "gate-stats.jsonl"
+PRUNE_AFTER = 30  # 이만큼 다른 후보를 보고도 하나도 못 거른 관문은 뺀다(토큰만 든다)
 PREMORTEM = ROOT / "docs" / "refs" / "premortem"
+
+
+def active_gates() -> tuple:
+    """harness.json scout.gates 가 있으면 그것(gates --prune 이 줄인다), 없으면 GATES."""
+    try:
+        g = json.loads((ROOT / "harness.json").read_text(encoding="utf-8")).get("scout", {}).get("gates")
+    except (OSError, ValueError):
+        g = None
+    return tuple(g) if g else GATES
+
+
+def log_gates(c: dict, err: list[str]) -> None:
+    """add 시도마다 어느 관문에 걸렸는지 남긴다 — 실제로 거르는 관문만 남기려고."""
+    gates = c.get("gates") if isinstance(c.get("gates"), dict) else {}
+    fails = [g for g in active_gates() if (gates.get(g) or {}).get("pass") is not True]
+    GATE_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with GATE_LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"ts": dt.datetime.now().isoformat(timespec="seconds"), "id": c.get("id"), "gates": list(active_gates()),
+                            "fails": fails, "other": [e for e in err if not re.match(r"G\d", e)]}, ensure_ascii=False) + "\n")
+
+
+def gate_stats() -> dict:
+    """{관문: {"seen": 본 후보 수, "caught": 걸러낸 후보 수}} — 같은 후보를 고쳐 여러 번 넣어도 한 번으로 센다."""
+    rows = [json.loads(l) for l in GATE_LOG.read_text(encoding="utf-8").splitlines() if l.strip()] if GATE_LOG.exists() else []
+    seen: dict[str, set] = {}
+    caught: dict[str, set] = {}
+    for r in rows:
+        for g in r.get("gates", []):
+            seen.setdefault(g, set()).add(r.get("id"))
+        for g in r.get("fails", []):
+            caught.setdefault(g, set()).add(r.get("id"))
+    return {g: {"seen": len(seen.get(g, ())), "caught": len(caught.get(g, ()))} for g in seen}
 
 
 def load_pool() -> list[dict]:
@@ -79,10 +114,10 @@ def check(c: dict, pool: list[dict]) -> list[str]:
         err.append("몸통과 부품은 서로 다른 원작에서")
     if c.get("ip_free") is not True:
         err.append("ip_free 가 true 가 아님 — 원작 IP·브랜드·캐릭터·밈에 기대면 탈락")
-    for g in GATES:
+    for g in active_gates():
         v = c["gates"].get(g) or {}
         if v.get("pass") is not True:
-            err.append(f"{g} 통과 아님 — 관문(G1 한 문장·G3 2주 제작·G5 원작과 안 헷갈림·G6 정책·G7 혼자 성립) 하나라도 걸리면 탈락")
+            err.append(f"{g} 통과 아님 — 관문({'·'.join(active_gates())}) 하나라도 걸리면 탈락")
         elif len(str(v.get("evidence", "")).strip()) < 8:
             err.append(f"{g} 근거가 비었음")
     for k in WEIGHTS:
@@ -103,13 +138,13 @@ def check(c: dict, pool: list[dict]) -> list[str]:
     return err
 
 
-import rating  # noqa: E402  (심사·토너먼트·보정)
+import rating  # noqa: E402  (심사·사전부검·보정)
 
 
 def pick(pool: list[dict], n: int) -> list[dict]:
-    """심사를 통과(pass)한 후보만 Elo 순으로, 부품 종류·몸통 동사가 겹치지 않게 n개. 통과작이 모자라면 모자란 대로 낸다
-    (억지로 채우지 않는다 — 쓰레기 게임을 만드느니 늦게 만든다)."""
-    free = sorted((c for c in pool if c.get("status") == "pass" and not c.get("picked")), key=lambda c: -c.get("elo", 1200))
+    """심사를 통과(pass)한 후보만 히트작 평균보다 많이 위인 순으로, 부품 종류·몸통 동사가 겹치지 않게 n개.
+    통과작이 모자라면 모자란 대로 낸다(억지로 채우지 않는다 — 쓰레기 게임을 만드느니 늦게 만든다)."""
+    free = sorted((c for c in pool if c.get("status") == "pass" and not c.get("picked")), key=lambda c: -lead(c))
     out: list[dict] = []
     for c in free:
         types = [o["part"]["type"] for o in out]
@@ -124,12 +159,17 @@ def pick(pool: list[dict], n: int) -> list[dict]:
     return out
 
 
+def lead(c: dict) -> float:
+    """같은 심사에서 잰 히트작 평균보다 얼마나 위인가."""
+    return float(c.get("median") or 0) - float(c.get("bar") or rating.rubric()["rule"]["hit_bar"])
+
+
 def need_premortem(got: list[dict]) -> list[str]:
     """만들기로 고른 것 중 사전부검(변형판 비교까지)을 안 끝낸 것."""
     return [c["id"] for c in got if not (c.get("premortem") or {}).get("result")]
 
 
-KEEP = ("hook", "body", "part", "gates", "score", "prediction", "ip_free", "fork", "strength_plan")
+KEEP = ("hook", "body", "part", "gates", "score", "prediction", "ip_free", "strength_plan")
 
 
 def adopt(c: dict, res: dict, variants: list[dict], weights: dict | None = None) -> str:
@@ -148,7 +188,7 @@ def adopt(c: dict, res: dict, variants: list[dict], weights: dict | None = None)
     c["premortem"] = {**c.get("premortem", {}), "result": {
         "adopted": res["adopted"], "winner": res["winner"], "base": res["base"], "best": res["best"], "bar": res.get("bar"),
         "drift": round(res["base"] - prev, 2) if isinstance(prev, (int, float)) else None,  # 같은 원판을 다시 쟀을 때 흔들림
-        "table": [{"tag": r["tag"], "fork": r.get("fork"), "median": r["median"]} for r in res["table"]]}}
+        "table": [{"tag": r["tag"], "median": r["median"]} for r in res["table"]]}}
     rule = rating.rubric()["rule"]
     return rating.apply_decision(c, {**rule, "hit_bar": res.get("bar") or rule["hit_bar"]}, weights)
 
@@ -170,6 +210,7 @@ def main() -> None:
             sys.exit(1)
         rest = [o for o in pool if o is not old]
         err = check(c, rest)
+        log_gates(c, err)
         if err:
             print("탈락: " + " / ".join(err))
             sys.exit(1)
@@ -217,14 +258,22 @@ def main() -> None:
                 rb["rule"]["hit_bar"] = top3 if rb["rule"].get("hit_bar_mode") == "top3" else avg
                 rating.RUBRIC.write_text(json.dumps(rb, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 print(f"문턱(hit_bar) = {rb['rule']['hit_bar']} 로 저장")
-    elif cmd == "tourney":
-        g = rating.tourney(pool)
-        save(pool)
-        print(f"짝 비교 {g}경기")
+    elif cmd == "gates":
+        st = gate_stats()
+        for g, v in sorted(st.items()):
+            dead = v["seen"] >= PRUNE_AFTER and v["caught"] == 0
+            print(f"{g}: 후보 {v['seen']}개 중 {v['caught']}개 거름" + (" — 효과 없음" + (" (법·정책 위험이라 유지)" if g in PROTECTED else "") if dead else ""))
+        if "--prune" in sys.argv:
+            drop = [g for g, v in st.items() if g in active_gates() and g not in PROTECTED and v["seen"] >= PRUNE_AFTER and v["caught"] == 0]
+            if drop:
+                hj = json.loads((ROOT / "harness.json").read_text(encoding="utf-8"))
+                hj.setdefault("scout", {})["gates"] = [g for g in active_gates() if g not in drop]
+                (ROOT / "harness.json").write_text(json.dumps(hj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                print("뺀 관문: " + " ".join(drop) + " → harness.json scout.gates")
     elif cmd == "top":
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 10
-        for c in sorted((c for c in pool if c.get("status") == "pass"), key=lambda c: -c.get("elo", 1200))[:n]:
-            print(json.dumps({"id": c["id"], "elo": c.get("elo"), "hook": c["hook"], "body": c["body"], "part": c["part"],
+        for c in sorted((c for c in pool if c.get("status") == "pass"), key=lambda c: -lead(c))[:n]:
+            print(json.dumps({"id": c["id"], "lead": round(lead(c), 2), "hook": c["hook"], "body": c["body"], "part": c["part"],
                               "votes": c.get("votes")}, ensure_ascii=False))
     elif cmd == "premortem":
         c = next((o for o in pool if o["id"] == sys.argv[2]), None)
@@ -249,14 +298,14 @@ def main() -> None:
         variants = [json.loads(Path(p).read_text(encoding="utf-8")) for p in sys.argv[3:]]
         cap = rating.rubric()["rule"].get("max_variants", 8)
         if not 1 <= len(variants) <= cap:
-            print(f"탈락: 변형판은 1~{cap}개(갈림길 3개까지 → 2^3)")
+            print(f"탈락: 고친 판은 {cap}개까지(2^n 분기는 하지 않는다)")
             sys.exit(1)
         rest = [o for o in pool if o is not c]
         for i, v in enumerate(variants, 1):
             v["id"] = c["id"]
             err = check(v, rest)
-            if err or not str(v.get("fork", "")).strip():
-                print(f"탈락: 변형판 {i} — " + " / ".join(err + ([] if str(v.get("fork", "")).strip() else ["fork(어느 갈래 조합인지) 없음"])))
+            if err:
+                print(f"탈락: 고친 판 {i} — " + " / ".join(err))
                 sys.exit(1)
         weights = rating.calibrate(pool)
         res = rating.compare_variants(c, variants, weights=weights)
@@ -271,16 +320,15 @@ def main() -> None:
         st = adopt(c, res, variants, weights)
         save(pool)
         for r in res["table"]:
-            print(f"{r['tag']:4} {str(r.get('fork') or '원판'):14} 중앙 {r['median']}")
+            print(f"{'원판' if r['tag'] == 'v0' else '고친 판':6} 중앙 {r['median']}")
         print(f"{'채택 ' + res['winner'] if res['adopted'] else '원판 유지'} — 원판 {res['base']} · 최고 {res['best']} · 이번 히트작 평균 {res.get('bar')} → 상태 {st}")
     elif cmd == "pick":
         if cfg.get("hold_pick"):
             print("멈춤: harness.json scout.hold_pick — 사람이 문턱을 정하는 중. 새 묶음을 고르지 않는다(후보 고치기·조합·심사는 계속).")
             sys.exit(3)
-        out = rating.rate(pool)  # 고르기 전에 늘 심사 + 토너먼트
+        out = rating.rate(pool)  # 고르기 전에 늘 심사
         if out:
             print("심사 결과 " + json.dumps(out, ensure_ascii=False), file=sys.stderr)
-        rating.tourney(pool)
         n = int(sys.argv[2]) if len(sys.argv) > 2 else int(cfg.get("batch_size", 4))
         got = pick(pool, n)
         need = need_premortem(got)
@@ -298,9 +346,9 @@ def main() -> None:
         print(json.dumps(got, ensure_ascii=False, indent=1))
     elif cmd == "list":
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 20
-        for c in sorted((c for c in pool if c.get("status") != "drop"), key=lambda c: (c.get("status") == "pass", c.get("elo", 0)), reverse=True)[:n]:
+        for c in sorted((c for c in pool if c.get("status") != "drop"), key=lambda c: (c.get("status") == "pass", c.get("median") or 0), reverse=True)[:n]:
             v = "·".join(str(x) for x in (c.get("votes") or {}).values())
-            print(f"{(c.get('status') or 'new'):6} elo{c.get('elo', '-')!s:>7} [{v}] {'*' if c.get('picked') else ' '} {c['id']:28} [{c['part']['type']}] {c['hook']}")
+            print(f"{(c.get('status') or 'new'):6} {c.get('median', '-')!s:>5}/{c.get('bar', '-')!s:<5} [{v}] {'*' if c.get('picked') else ' '} {c['id']:28} [{c['part']['type']}] {c['hook']}")
     else:
         print(__doc__)
         sys.exit(2)

@@ -84,6 +84,14 @@ def main() -> None:
             prompt = Path(rest[i + 1]).read_text(encoding="utf-8"); i += 2
         else:
             prompt = (prompt + " " + a).strip(); i += 1
+    cap = config().get("budget", {}).get("second_weekly_max")
+    if who == "second" and cap:
+        from run import claude_usage
+        u = claude_usage("second")
+        if u.get("weekly", 0) >= cap or u.get("session", 0) >= 98:  # 두 번째 계정 몫을 다 쓰면 빠진다(심사는 3표로도 된다)
+            record("ask", who=who, model=model, component=component, ok=False, seconds=0, reason="budget")
+            print(f"(unavailable: second 사용량 상한 weekly {u.get('weekly')}% session {u.get('session')}%)")
+            sys.exit(1)
     cmd, env, out_file = build(who, prompt + READ_ONLY, images, model)
     t0 = time.time()
     try:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""후보 심사 — 채점표 교차 심사 · 시작 문턱 · 고쳐서 재심사 · 짝 비교 토너먼트(Elo) · 출시 결과로 보정.
+"""후보 심사 — 채점표 교차 심사 · 시작 문턱(같은 심사의 히트작) · 고쳐서 재심사 · 사전부검 · 출시 결과로 보정.
 
-candidates.py 가 부른다(rate · pick · revise-list · tourney · top). 채점표와 눈금은 harness/rubric.json,
+candidates.py 가 부른다(rate · pick · revise-list · top · premortem · variants). 채점표와 눈금은 harness/rubric.json,
 실제 출시 결과로 생긴 눈금은 docs/refs/anchors.jsonl(judge.py 가 쓴다).
 
 흐름
@@ -13,8 +13,8 @@ candidates.py 가 부른다(rate · pick · revise-list · tourney · top). 채�
    pass   — 중앙값 6 이상, 또는 5 이상이면서 first60 말고 튀는 항목(8 이상)이 있음.
    revise — 중앙값 5 이상이면 고친다. 4~5 는 튀는 강점이 있을 때만(rescue: 약한 항목만 고친다), 아니면 drop. 최대 max_revisions 번, 넘으면 drop.
    검증: `candidates.py validate` — 실제 성공·실패작을 이름 가리고 심사해 규칙이 둘을 가르는지 본다(채점표를 바꾸면 돌린다).
-3. 토너먼트: pass 후보끼리만 짝 비교. 같은 짝을 순서 바꿔 두 번 물어 둘 다 같은 쪽이면 승, 엇갈리면 무승부.
-   Elo(시작 1200, K=32). pick 은 Elo 순.
+3. 순서: pick 은 "같은 심사의 히트작 평균보다 얼마나 위인가"(median - bar) 순. (Elo 짝 비교 토너먼트는 2026-12-13 뺐다 —
+   고를 때마다 AI 질문 40번이 들고, 이미 같은 심사에서 히트작과 나란히 잰 점수가 있다.)
 4. 보정: judge.py 가 출시 판정을 후보와 anchors.jsonl 에 남기면, 심사 AI 마다 "6점 이상 줬는데 keep 이었나"
    적중률을 세어(3건 이상부터) 표 무게(weight)를 바꾼다. 실제 잘된·망한 우리 게임은 다음 심사의 눈금이 된다.
 """
@@ -186,8 +186,6 @@ def apply_decision(c: dict, rule: dict, weights: dict | None = None) -> str:
         elif c["median"] < rule.get("revise_min", 0):
             st = "drop"  # 4~5 는 튀는 강점이 있을 때만 고친다(사람 결정 2026-12-13: 고칠 시간은 5 이상과 강점 있는 것에)
     c["status"] = "new" if st == "unrated" else st
-    if st == "pass":
-        c.setdefault("elo", 1200)
     return st
 
 
@@ -244,46 +242,6 @@ def rate(pool: list[dict], asker=ask) -> dict:
     return out
 
 
-def pair_prompt(pairs: list[tuple[dict, dict]], rb: dict) -> str:
-    items = {f"p{i}": {"A": blind(a), "B": blind(b)} for i, (a, b) in enumerate(pairs)}
-    anc = "\n".join(f"- {a['name']}: {a['facts']} → 결과: {a['outcome']}" for a in anchors())
-    return (f"{rb['judge_role']}\n\n짝마다 '실제로 출시했을 때 플레이어가 더 오래 남고 친구를 더 데려올' 쪽을 고른다. "
-            f"판단 기준은 채점표 항목: {', '.join(c['key'] for c in rb['criteria'])}.\n눈금:\n{anc}\n\n"
-            '다른 말 없이 JSON 하나만: {"p0": "A"|"B"|"=", …}\n\n' + json.dumps(items, ensure_ascii=False))
-
-
-def elo_update(ra: float, rb_: float, score_a: float, k: float = 32) -> tuple[float, float]:
-    ea = 1 / (1 + 10 ** ((rb_ - ra) / 400))
-    return ra + k * (score_a - ea), rb_ + k * ((1 - score_a) - (1 - ea))
-
-
-def tourney(pool: list[dict], rounds: int = 5, asker=ask) -> int:
-    """pass 후보끼리 스위스식 짝 비교. 라운드마다 Elo 가까운 것끼리 짝, 순서 바꿔 두 번. 경기 수를 돌려준다."""
-    rb = rubric()
-    live = [c for c in pool if c.get("status") == "pass" and not c.get("picked")]
-    if len(live) < 2:
-        return 0
-    games = 0
-    for _ in range(rounds):
-        live.sort(key=lambda c: (-c.get("elo", 1200), random.random()))
-        pairs = [(live[i], live[i + 1]) for i in range(0, len(live) - 1, 2)]
-        def one(who: str) -> tuple[dict, dict]:
-            fwd = parse_json(asker(who, pair_prompt(pairs, rb)))
-            rev = parse_json(asker(who, pair_prompt([(b, a) for a, b in pairs], rb)))
-            return fwd, rev
-        with ThreadPoolExecutor(len(JUDGES)) as ex:
-            results = list(ex.map(one, JUDGES))
-        for i, (a, b) in enumerate(pairs):
-            for fwd, rev in results:
-                f, r = fwd.get(f"p{i}"), rev.get(f"p{i}")
-                if f not in ("A", "B", "=") or r not in ("A", "B", "="):
-                    continue
-                sa = 1.0 if (f == "A" and r == "B") else 0.0 if (f == "B" and r == "A") else 0.5
-                a["elo"], b["elo"] = (round(x, 1) for x in elo_update(a.get("elo", 1200), b.get("elo", 1200), sa))
-                games += 1
-    return games
-
-
 def calibrate(pool: list[dict]) -> dict:
     """출시 결과(outcome.verdict keep|kill)가 있는 후보로 심사 AI 별 적중률 → 무게. 3건 미만이면 1.0."""
     rule = rubric()["rule"]
@@ -319,9 +277,10 @@ def validate(asker=ask) -> list[dict]:
 
 # ── 사전부검(pre-mortem) ─────────────────────────────────────────────────────────
 # 문턱을 넘어 만들기로 한 후보를, 만들기 전에 "1년 뒤 망했다면 왜?"로 한 번 더 찌른다.
-# 1) 심사 AI 4개가 따로(블라인드) 망한 이유 3개 + 이유마다 고치는 길 두 갈래(A/B) + 가장 센 강점 키우는 법을 낸다.
-# 2) Claude 가 공통 이유로 갈림길 ≤3개를 만들고, 갈래 조합(최대 2^3=8판)을 후보 모양 그대로 쓴다(강점 키우기는 모든 판에).
-# 3) 원판 + 변형판을 같은 심사에 한꺼번에 넣어(같은 눈금·같은 순간) 점수를 비교한다.
+# 1) 심사 AI 4개가 따로(블라인드) 망한 이유 3개 + 이유마다 고치는 길 + 가장 센 강점 키우는 법을 낸다.
+# 2) Claude 가 여러 AI 가 같이 짚은 이유를 막고 강점을 키운 고친 판 하나를 쓴다(갈래마다 판을 늘리는 2^n 분기는 하지 않는다 —
+#    사람 결정 2026-12-13: 토큰 대비 효과가 낮고, 거의 같은 판이 많으면 운 좋게 높게 나온 판을 고르게 된다).
+# 3) 원판 + 고친 판을 같은 심사에 넣어(실제 히트작과 함께, 같은 순간) 점수를 비교한다.
 #    가장 높은 판이 원판보다 rule.premortem_margin 이상 높을 때만 바꾼다(심사 흔들림에 속지 않게). 아니면 원판 유지.
 #    어느 쪽이든 이번에 다시 잰 점수로 상태를 다시 매긴다 — 다시 재서 문턱 밑이면 만들지 않는다.
 
@@ -330,9 +289,9 @@ def premortem_prompt(c: dict, rb: dict) -> str:
     return (f"{rb['judge_role']}\n\n이 로블록스 게임을 1~3명이 2주 만에 만들어 출시했다. 1년 뒤 보니 망했다(동접 한 자리, 다음 날 재방문 5% 밑).\n"
             "왜 망했는지 가장 그럴듯한 이유 3개를 낸다 — 빈 서버, 첫 60초, 5~20분 세션, 다음 날 올 이유, 썸네일 한 장, 첫 100명을 어디서 데려오나, "
             f"모바일 조작 같은 '실제로 게임이 죽는 길'에서. 채점표 항목: {crit}.\n"
-            "이유마다 서로 다른 고치는 길 두 갈래(A·B — 하나는 작게 고치기, 하나는 구조를 바꾸기)를 낸다. 갈래는 2주 안에 만들 수 있어야 한다.\n"
+            "이유마다 고치는 길 하나를 낸다(2주 안에 만들 수 있게, 부품을 늘리지 말고).\n"
             "그리고 이 게임에서 가장 센 강점 하나와 그걸 더 키우는 법 하나.\n"
-            '다른 말 없이 JSON 하나만: {"causes": [{"why": "…", "criterion": "<항목 key>", "fix_a": "…", "fix_b": "…"}, …], '
+            '다른 말 없이 JSON 하나만: {"causes": [{"why": "…", "criterion": "<항목 key>", "fix": "…"}, …], '
             '"strength": "…", "amplify": "…"}\n\n후보:\n' + json.dumps(blind(c), ensure_ascii=False))
 
 
@@ -360,7 +319,7 @@ def compare_variants(orig: dict, variants: list[dict], asker=ask, weights: dict 
         ok = len(votes) >= rule["min_judges"]
         table.append({"tag": t["id"].rsplit("--", 1)[1], "votes": votes, "criteria": crit,
                       "weak": [f"{w}: {d['weak']}" for w, d in detail.items() if d.get("weak")],
-                      "median": wmedian(votes, weights) if ok else None, "fork": t.get("fork")})
+                      "median": wmedian(votes, weights) if ok else None})
     base = table[0]["median"]
     if base is None:
         return {"table": table, "winner": None, "adopted": False, "bar": bar}  # 원판을 다시 못 쟀으면 비교하지 않는다
