@@ -141,16 +141,16 @@ def peak(prof: dict, rule: dict) -> float:
 
 
 def decide(votes: dict, revisions: int, rule: dict, weights: dict | None = None, prof: dict | None = None) -> str:
-    """검증 세트(실제 성공 8·실패 6, docs/refs/rubric-validation.json)로 맞춘 규칙.
-    drop   : 무게 중앙값 < drop_below(4)          — 실패작은 모두 3.3 이하, 성공작은 모두 4.6 이상이었다
-    pass   : 중앙값 ≥ pass_median(6), 또는 중앙값 ≥ pass_with_peak(5) 이면서 튀는 강점(peak ≥ strong 8)
-    revise : 그 사이(최대 max_revisions 번), 넘으면 drop"""
+    """문턱은 실제 히트작에 맞춘다(rule.hit_bar = 이름 가린 히트작 심사 점수의 평균, validate --save 가 갱신).
+    pass   : 무게 중앙값 ≥ hit_bar, 또는 hit_bar - peak_margin 이상이면서 튀는 강점(first60·solo 말고 ≥ strong)
+    drop   : 4 미만 · revise : 그 사이(4~5 는 rescue 가 있을 때만, apply_decision) · 고치기는 max_revisions 번까지"""
     if len(votes) < rule["min_judges"]:
         return "unrated"
     med = wmedian(votes, weights)
     if med < rule["drop_below"]:
         return "drop"
-    if med >= rule["pass_median"] or (med >= rule["pass_with_peak"] and peak(prof or {}, rule) >= rule["strong"]):
+    bar = rule["hit_bar"]
+    if med >= bar or (med >= bar - rule.get("peak_margin", 0) and peak(prof or {}, rule) >= rule["strong"]):
         return "pass"
     return "revise" if revisions < rule["max_revisions"] else "drop"
 
@@ -260,7 +260,7 @@ def calibrate(pool: list[dict]) -> dict:
         if v not in ("keep", "kill"):
             continue
         for w, x in (c.get("votes") or {}).items():
-            hit.setdefault(w, []).append(int((x >= rule["pass_median"]) == (v == "keep")))
+            hit.setdefault(w, []).append(int((x >= rule["hit_bar"]) == (v == "keep")))
     return {w: round(0.5 + sum(h) / len(h), 2) if len(h) >= 3 else 1.0 for w, h in hit.items()}
 
 

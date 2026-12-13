@@ -200,11 +200,11 @@ class CandidatesTest(unittest.TestCase):
     def test_rating_decide_rule(self):
         sys.path.insert(0, str(REPO / "harness"))
         import rating as R
-        rule = R.rubric()["rule"]
-        self.assertEqual(R.decide({"a": 6, "b": 6, "c": 7, "d": 6}, 0, rule), "pass")          # 첫 MVP 같은 점수
+        rule = {**R.rubric()["rule"], "hit_bar": 6.0, "peak_margin": 0.5}
+        self.assertEqual(R.decide({"a": 6, "b": 6, "c": 7, "d": 6}, 0, rule), "pass")          # 히트작 평균만큼
         self.assertEqual(R.decide({"a": 3.3, "b": 3.7, "c": 3.2, "d": 3.0}, 0, rule), "drop")  # 실패작 대
-        self.assertEqual(R.decide({"a": 5, "b": 5.5, "c": 8, "d": 5}, 0, rule, None, {"depth": 8}), "pass")  # 튀는 강점
-        self.assertEqual(R.decide({"a": 5, "b": 5.5, "c": 8, "d": 5}, 0, rule, None, {"first60": 9}), "revise")
+        self.assertEqual(R.decide({"a": 5.6, "b": 5.6, "c": 6, "d": 5.5}, 0, rule, None, {"clip": 9}), "pass")   # 조금 뒤처져도 튀는 강점
+        self.assertEqual(R.decide({"a": 5.6, "b": 5.6, "c": 6, "d": 5.5}, 0, rule, None, {"solo": 9, "first60": 9}), "revise")
         self.assertEqual(R.decide({"a": 5, "b": 5, "c": 5, "d": 5}, 2, rule), "drop")          # 두 번 고쳐도 안 되면
         self.assertEqual(R.wmedian({"a": 4, "b": 6, "c": 6, "d": 8}), 6)
         self.assertEqual(R.wmedian({"a": 4, "b": 6, "c": 5, "d": 8}, {"a": 3}), 4.5)           # 잘 맞힌 AI 가 무겁다

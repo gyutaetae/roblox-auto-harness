@@ -5,7 +5,7 @@
   python3 harness/candidates.py add <후보.json>     "revises": "<id>" 가 있으면 고칠 차례(revise)인 후보를 고친 판으로 바꾼다
   python3 harness/candidates.py rate                채점표 교차 심사(rating.py) → pass | revise | drop
   python3 harness/candidates.py revise-list         고칠 차례인 후보와 심사 AI 들의 약점
-  python3 harness/candidates.py validate            채점표 검증(실제 성공·실패작을 가리고 심사)
+  python3 harness/candidates.py validate [--save]   채점표 검증(실제 성공·실패작을 가리고 심사), --save 면 문턱을 히트작 평균으로
   python3 harness/candidates.py tourney             pass 후보끼리 짝 비교(Elo)
   python3 harness/candidates.py top [N]             Elo 상위(섞기 재료)
   python3 harness/candidates.py status              풀 크기 · 상태별 개수 · 부품 종류별 개수
@@ -175,6 +175,15 @@ def main() -> None:
         flop = [r for r in rows if r["truth"] == "flop"]
         print(f"성공작 통과 {sum(r['decision'] == 'pass' for r in hit)}/{len(hit)} · 버림 {sum(r['decision'] == 'drop' for r in hit)}"
               f" | 실패작 통과 {sum(r['decision'] == 'pass' for r in flop)}/{len(flop)}")
+        hm = sorted((r["median"] for r in hit if r["median"] is not None), reverse=True)
+        if hm:
+            avg, top3 = round(sum(hm) / len(hm), 2), round(sum(hm[:3]) / min(3, len(hm)), 2)
+            print(f"히트작 평균 {avg} · 상위 3 평균 {top3} · 실패작 최고 {max(r['median'] or 0 for r in flop)}")
+            if "--save" in sys.argv:  # 채점표를 바꾸면 문턱도 실제 히트작에 다시 맞춘다
+                rb = json.loads(rating.RUBRIC.read_text(encoding="utf-8"))
+                rb["rule"]["hit_bar"] = top3 if rb["rule"].get("hit_bar_mode") == "top3" else avg
+                rating.RUBRIC.write_text(json.dumps(rb, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                print(f"문턱(hit_bar) = {rb['rule']['hit_bar']} 로 저장")
     elif cmd == "tourney":
         g = rating.tourney(pool)
         save(pool)
