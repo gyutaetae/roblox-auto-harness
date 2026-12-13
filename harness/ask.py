@@ -87,7 +87,20 @@ def main() -> None:
             prompt = Path(rest[i + 1]).read_text(encoding="utf-8"); i += 2
         else:
             prompt = (prompt + " " + a).strip(); i += 1
-    cap = config().get("budget", {}).get("second_weekly_max")
+    cfg = config()
+    ext = cfg.get("external", {}).get(who) or {}
+    use = model or ext.get("model", "")
+    if any(b in (use + " " + " ".join(ext.get("cmd", []))) for b in cfg.get("banned_models", [])):
+        record("ask", who=who, model=use, component=component, ok=False, seconds=0, reason="banned")
+        print(f"(unavailable: {use} 는 harness.json banned_models — 다른 모델로 바꿔 부르지 말고 이 목소리 없이 진행)")
+        sys.exit(1)
+    if ext and Path(ext["cmd"][0]).name == "agy":  # agy 몫이 바닥이면 부르지 않는다(실패까지 몇 분씩 걸린다)
+        from run import over_cap
+        if over_cap("agy:" + use, "main"):
+            record("ask", who=who, model=use, component=component, ok=False, seconds=0, reason="agy-quota")
+            print(f"(unavailable: agy {use} 몫이 바닥 — 다른 모델로 바꿔 부르지 말고 이 목소리 없이 진행)")
+            sys.exit(1)
+    cap = cfg.get("budget", {}).get("second_weekly_max")
     if who == "second" and cap and "second" not in config().get("external", {}):
         from run import claude_usage
         u = claude_usage("second")
