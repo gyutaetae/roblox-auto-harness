@@ -176,7 +176,7 @@ class CandidatesTest(unittest.TestCase):
     def cand(self, i, bg, pg, t, verb, ok=True, ip=True):
         return {"id": i, "hook": "심어서 모으는데 밤에 털린다", "body": {"game": bg, "verb": verb, "stack": "coins"},
                 "part": {"game": pg, "type": t, "what": "x"},
-                "gates": {g: {"pass": ok, "evidence": "근거 문장이 있다"} for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")},
+                "gates": {g: {"pass": ok, "evidence": "근거 문장이 있다"} for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7")},
                 "score": {"d1": 3, "social": 2, "ladder": 2, "show": 1, "novel": 1, "cheap": 1},
                 "prediction": {"vs_benchmark": "above", "why": "시계", "first_death": "지루"}, "ip_free": ip}
 
@@ -245,6 +245,37 @@ class CandidatesTest(unittest.TestCase):
         R.tourney(pool, rounds=1, asker=fake)
         self.assertGreater(pool[0]["elo"], 1200)                                       # 두 순서 모두 aa 승
         self.assertEqual([c["id"] for c in C.pick(pool, 3)], ["aa-one", "bb-two"])     # 통과작만, 모자라면 비움
+
+    def test_premortem_variants_adopt_only_clear_gain(self):
+        sys.path.insert(0, str(REPO / "harness"))
+        import candidates as C
+        import rating as R
+        rb = R.rubric()
+        keys = [c["key"] for c in rb["criteria"]]
+        def fake_for(scores):  # scores: {tag: 점수}
+            def fake(who, prompt):
+                if "1년 뒤" in prompt:
+                    return json.dumps({"causes": [{"why": "빈 서버", "criterion": "solo", "fix_a": "a", "fix_b": "b"}],
+                                       "strength": "s", "amplify": "x"})
+                return json.dumps({f"aa-one--{t}": {**{k: v for k in keys}, "weak": "w"} for t, v in scores.items()
+                                   if f"aa-one--{t}" in prompt})
+            return fake
+        c = self.cand("aa-one", "A", "B", "clock", "dig")
+        c.update(status="pass", median=6.0, elo=1250)
+        self.assertEqual(len(R.premortem(c, asker=fake_for({}))), 4)
+        v1, v2 = {**self.cand("aa-one", "A", "B", "clock", "dig"), "hook": "고친 판 하나", "fork": "1A"}, \
+                 {**self.cand("aa-one", "A", "B", "clock", "dig"), "hook": "고친 판 둘", "fork": "1B"}
+        res = R.compare_variants(c, [v1, v2], asker=fake_for({"v0": 6, "v1": 6, "v2": 7}))
+        self.assertTrue(res["adopted"])
+        self.assertEqual(res["winner"], "v2")
+        self.assertEqual(C.adopt(c, res, [v1, v2]), "pass")
+        self.assertEqual(c["hook"], "고친 판 둘")
+        self.assertEqual(c["elo"], 1250)                                             # 토너먼트 순위는 그대로
+        self.assertEqual(C.need_premortem([c]), [])
+        d = self.cand("bb-two", "C", "D", "social", "fish")
+        self.assertEqual(C.need_premortem([d]), ["bb-two"])                          # 안 했으면 pick 이 막는다
+        same = R.compare_variants(c, [v1], asker=fake_for({"v0": 6, "v1": 6}))       # 흔들림 범위 안이면 원판
+        self.assertFalse(same["adopted"])
 
 if __name__ == "__main__":
     unittest.main()

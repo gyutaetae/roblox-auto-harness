@@ -9,7 +9,10 @@
   python3 harness/candidates.py tourney             pass 후보끼리 짝 비교(Elo)
   python3 harness/candidates.py top [N]             Elo 상위(섞기 재료)
   python3 harness/candidates.py status              풀 크기 · 상태별 개수 · 부품 종류별 개수
-  python3 harness/candidates.py pick [N]            심사 → 토너먼트 → pass 만 Elo 순으로 묶음 N개(모자라면 비운다)
+  python3 harness/candidates.py pick [N]            심사 → 토너먼트 → pass 만 Elo 순으로 묶음 N개(모자라면 비운다).
+                                                    고른 것 중 사전부검 안 한 게 있으면 고르지 않고 그 id 를 찍고 exit 4
+  python3 harness/candidates.py premortem <id>      사전부검: 심사 AI 4개가 "망했다면 왜" 이유 3개·갈래 A/B·강점 키우기(docs/refs/premortem/<id>.json)
+  python3 harness/candidates.py variants <id> <변형판.json>...   원판+변형판(최대 8)을 한 심사로 비교, 0.3 이상 오른 판만 채택
   python3 harness/candidates.py list [N]            상태·Elo 순
 
 후보 JSON 모양:
@@ -36,7 +39,8 @@ sys.path.insert(0, str(ROOT / "harness"))
 POOL = ROOT / "docs" / "refs" / "candidates.jsonl"
 WEIGHTS = {"d1": 3, "social": 2, "ladder": 2, "show": 1, "novel": 1, "cheap": 1}
 PART_TYPES = ("tension", "clock", "social")
-GATES = ("G1", "G3", "G5", "G6", "G7", "G8")  # 하나라도 실패면 탈락 — 불가능·위험만. G2(첫 재미)·G4(시장)는 채점표(first60·twist)로 옮김
+GATES = ("G1", "G3", "G5", "G6", "G7")  # 하나라도 실패면 탈락 — 나중에 못 고치거나 위험한 것만. G2(첫 재미)·G4(시장)·G8(모바일 터치)은 채점표(first60·twist)로
+PREMORTEM = ROOT / "docs" / "refs" / "premortem"
 
 
 def load_pool() -> list[dict]:
@@ -78,7 +82,7 @@ def check(c: dict, pool: list[dict]) -> list[str]:
     for g in GATES:
         v = c["gates"].get(g) or {}
         if v.get("pass") is not True:
-            err.append(f"{g} 통과 아님 — 관문(G1 한 문장·G3 2주 제작·G5 원작과 안 헷갈림·G6 정책·G7 혼자 성립·G8 모바일 터치) 하나라도 걸리면 탈락")
+            err.append(f"{g} 통과 아님 — 관문(G1 한 문장·G3 2주 제작·G5 원작과 안 헷갈림·G6 정책·G7 혼자 성립) 하나라도 걸리면 탈락")
         elif len(str(v.get("evidence", "")).strip()) < 8:
             err.append(f"{g} 근거가 비었음")
     for k in WEIGHTS:
@@ -118,6 +122,33 @@ def pick(pool: list[dict], n: int) -> list[dict]:
         if len(out) == n:
             break
     return out
+
+
+def need_premortem(got: list[dict]) -> list[str]:
+    """만들기로 고른 것 중 사전부검(변형판 비교까지)을 안 끝낸 것."""
+    return [c["id"] for c in got if not (c.get("premortem") or {}).get("result")]
+
+
+KEEP = ("hook", "body", "part", "gates", "score", "prediction", "ip_free", "fork", "strength_plan")
+
+
+def adopt(c: dict, res: dict, variants: list[dict], weights: dict | None = None) -> str:
+    """비교 결과를 후보에 넣는다. 이긴 판(원판일 수 있음)의 이번 점수로 상태를 다시 매긴다."""
+    win = next(r for r in res["table"] if r["tag"] == res["winner"])
+    prev = c.get("median")
+    if res["adopted"]:
+        v = variants[int(res["winner"][1:]) - 1]
+        c.setdefault("history", []).append({"hook": c["hook"], "votes": c.get("votes"), "weak": c.get("weak"), "why": "사전부검 전 원판"})
+        for k in KEEP:
+            if k in v:
+                c[k] = v[k]
+    c["votes"], c["criteria"], c["weak"] = win["votes"], win["criteria"], win["weak"]
+    c.pop("rescue", None)
+    c["premortem"] = {**c.get("premortem", {}), "result": {
+        "adopted": res["adopted"], "winner": res["winner"], "base": res["base"], "best": res["best"],
+        "drift": round(res["base"] - prev, 2) if isinstance(prev, (int, float)) else None,  # 같은 원판을 다시 쟀을 때 흔들림
+        "table": [{"tag": r["tag"], "fork": r.get("fork"), "median": r["median"]} for r in res["table"]]}}
+    return rating.apply_decision(c, rating.rubric()["rule"], weights)
 
 
 def save(pool: list[dict]) -> None:
@@ -193,6 +224,53 @@ def main() -> None:
         for c in sorted((c for c in pool if c.get("status") == "pass"), key=lambda c: -c.get("elo", 1200))[:n]:
             print(json.dumps({"id": c["id"], "elo": c.get("elo"), "hook": c["hook"], "body": c["body"], "part": c["part"],
                               "votes": c.get("votes")}, ensure_ascii=False))
+    elif cmd == "premortem":
+        c = next((o for o in pool if o["id"] == sys.argv[2]), None)
+        if not c or c.get("status") != "pass":
+            print(f"멈춤: {sys.argv[2]} 는 통과(pass) 후보가 아님")
+            sys.exit(1)
+        got = rating.premortem(c)
+        if len(got) < rating.rubric()["rule"]["min_judges"]:
+            print(f"멈춤: 사전부검 답이 {len(got)}개뿐 — 다시 돌린다")
+            sys.exit(1)
+        PREMORTEM.mkdir(parents=True, exist_ok=True)
+        f = PREMORTEM / f"{c['id']}.json"
+        f.write_text(json.dumps({"id": c["id"], "asked": dt.date.today().isoformat(), "answers": got}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        c["premortem"] = {"asked": dt.date.today().isoformat(), "file": str(f.relative_to(ROOT))}
+        save(pool)
+        print(json.dumps(got, ensure_ascii=False, indent=1))
+    elif cmd == "variants":
+        c = next((o for o in pool if o["id"] == sys.argv[2]), None)
+        if not c or not (c.get("premortem") or {}).get("asked") or c["premortem"].get("result"):
+            print(f"멈춤: {sys.argv[2]} 는 사전부검 질문을 했고 아직 비교 전인 후보가 아님")
+            sys.exit(1)
+        variants = [json.loads(Path(p).read_text(encoding="utf-8")) for p in sys.argv[3:]]
+        cap = rating.rubric()["rule"].get("max_variants", 8)
+        if not 1 <= len(variants) <= cap:
+            print(f"탈락: 변형판은 1~{cap}개(갈림길 3개까지 → 2^3)")
+            sys.exit(1)
+        rest = [o for o in pool if o is not c]
+        for i, v in enumerate(variants, 1):
+            v["id"] = c["id"]
+            err = check(v, rest)
+            if err or not str(v.get("fork", "")).strip():
+                print(f"탈락: 변형판 {i} — " + " / ".join(err + ([] if str(v.get("fork", "")).strip() else ["fork(어느 갈래 조합인지) 없음"])))
+                sys.exit(1)
+        weights = rating.calibrate(pool)
+        res = rating.compare_variants(c, variants, weights=weights)
+        if res["winner"] is None:
+            print("멈춤: 원판을 다시 재지 못함(심사 답 부족) — 다시 돌린다")
+            sys.exit(1)
+        f = ROOT / c["premortem"]["file"]
+        d = json.loads(f.read_text(encoding="utf-8"))
+        d["compare"] = res
+        d["variants"] = variants
+        f.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        st = adopt(c, res, variants, weights)
+        save(pool)
+        for r in res["table"]:
+            print(f"{r['tag']:4} {str(r.get('fork') or '원판'):14} 중앙 {r['median']}")
+        print(f"{'채택 ' + res['winner'] if res['adopted'] else '원판 유지'} — 원판 {res['base']} · 최고 {res['best']} → 상태 {st}")
     elif cmd == "pick":
         if cfg.get("hold_pick"):
             print("멈춤: harness.json scout.hold_pick — 사람이 문턱을 정하는 중. 새 묶음을 고르지 않는다(후보 고치기·조합·심사는 계속).")
@@ -203,6 +281,11 @@ def main() -> None:
         rating.tourney(pool)
         n = int(sys.argv[2]) if len(sys.argv) > 2 else int(cfg.get("batch_size", 4))
         got = pick(pool, n)
+        need = need_premortem(got)
+        if need:  # 만들기 전에 "망했다면 왜"로 한 번 더 — 사전부검·변형판 비교가 끝난 것만 묶음이 된다
+            save(pool)
+            print("사전부검 먼저: " + " ".join(need) + " — candidates.py premortem <id> → 변형판 → variants <id> …")
+            sys.exit(4)
         ids = {c["id"] for c in got}
         for c in pool:
             if c["id"] in ids:

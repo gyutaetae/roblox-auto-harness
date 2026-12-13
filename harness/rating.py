@@ -286,3 +286,54 @@ def validate(asker=ask) -> list[dict]:
         st = apply_decision(c, rb["rule"]) if c["votes"] else "unrated"
         out.append({"id": i["id"], "truth": i["truth"], "median": c.get("median"), "profile": profile(c), "decision": st})
     return out
+
+
+# ── 사전부검(pre-mortem) ─────────────────────────────────────────────────────────
+# 문턱을 넘어 만들기로 한 후보를, 만들기 전에 "1년 뒤 망했다면 왜?"로 한 번 더 찌른다.
+# 1) 심사 AI 4개가 따로(블라인드) 망한 이유 3개 + 이유마다 고치는 길 두 갈래(A/B) + 가장 센 강점 키우는 법을 낸다.
+# 2) Claude 가 공통 이유로 갈림길 ≤3개를 만들고, 갈래 조합(최대 2^3=8판)을 후보 모양 그대로 쓴다(강점 키우기는 모든 판에).
+# 3) 원판 + 변형판을 같은 심사에 한꺼번에 넣어(같은 눈금·같은 순간) 점수를 비교한다.
+#    가장 높은 판이 원판보다 rule.premortem_margin 이상 높을 때만 바꾼다(심사 흔들림에 속지 않게). 아니면 원판 유지.
+#    어느 쪽이든 이번에 다시 잰 점수로 상태를 다시 매긴다 — 다시 재서 문턱 밑이면 만들지 않는다.
+
+def premortem_prompt(c: dict, rb: dict) -> str:
+    crit = ", ".join(f"{x['key']}({x['question'][:40]})" for x in rb["criteria"])
+    return (f"{rb['judge_role']}\n\n이 로블록스 게임을 1~3명이 2주 만에 만들어 출시했다. 1년 뒤 보니 망했다(동접 한 자리, 다음 날 재방문 5% 밑).\n"
+            "왜 망했는지 가장 그럴듯한 이유 3개를 낸다 — 빈 서버, 첫 60초, 5~20분 세션, 다음 날 올 이유, 썸네일 한 장, 첫 100명을 어디서 데려오나, "
+            f"모바일 조작 같은 '실제로 게임이 죽는 길'에서. 채점표 항목: {crit}.\n"
+            "이유마다 서로 다른 고치는 길 두 갈래(A·B — 하나는 작게 고치기, 하나는 구조를 바꾸기)를 낸다. 갈래는 2주 안에 만들 수 있어야 한다.\n"
+            "그리고 이 게임에서 가장 센 강점 하나와 그걸 더 키우는 법 하나.\n"
+            '다른 말 없이 JSON 하나만: {"causes": [{"why": "…", "criterion": "<항목 key>", "fix_a": "…", "fix_b": "…"}, …], '
+            '"strength": "…", "amplify": "…"}\n\n후보:\n' + json.dumps(blind(c), ensure_ascii=False))
+
+
+def premortem(c: dict, asker=ask) -> dict:
+    """{judge: {causes, strength, amplify}} — 답이 빈 AI 는 뺀다."""
+    rb = rubric()
+    with ThreadPoolExecutor(len(JUDGES)) as ex:
+        outs = dict(zip(JUDGES, ex.map(lambda w: parse_json(asker(w, premortem_prompt(c, rb))), JUDGES)))
+    return {w: d for w, d in outs.items() if isinstance(d.get("causes"), list) and d["causes"]}
+
+
+def compare_variants(orig: dict, variants: list[dict], asker=ask, weights: dict | None = None) -> dict:
+    """원판과 변형판을 한 심사에 같이 넣어 무게 중앙값을 비교한다. 이긴 판을 돌려준다(원판일 수 있다)."""
+    rb = rubric()
+    rule = rb["rule"]
+    tagged = [{**orig, "id": f"{orig['id']}--v0"}] + [{**v, "id": f"{orig['id']}--v{i + 1}"} for i, v in enumerate(variants)]
+    res = judge_all(tagged, rb, asker)
+    table = []
+    for t in tagged:
+        detail = {w: r[t["id"]] for w, r in res.items() if t["id"] in r}
+        votes = {w: d["overall"] for w, d in detail.items()}
+        crit = {w: {k: v for k, v in d.items() if k not in ("weak", "overall")} for w, d in detail.items()}
+        ok = len(votes) >= rule["min_judges"]
+        table.append({"tag": t["id"].rsplit("--", 1)[1], "votes": votes, "criteria": crit,
+                      "weak": [f"{w}: {d['weak']}" for w, d in detail.items() if d.get("weak")],
+                      "median": wmedian(votes, weights) if ok else None, "fork": t.get("fork")})
+    base = table[0]["median"]
+    if base is None:
+        return {"table": table, "winner": None, "adopted": False}  # 원판을 다시 못 쟀으면 비교하지 않는다
+    best = max((r for r in table if r["median"] is not None), key=lambda r: r["median"])
+    adopted = best["tag"] != "v0" and best["median"] >= base + rule.get("premortem_margin", 0.3)
+    win = best if adopted else table[0]
+    return {"table": table, "winner": win["tag"], "adopted": adopted, "base": base, "best": best["median"]}
