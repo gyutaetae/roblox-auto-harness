@@ -40,6 +40,11 @@ FAKE_CLAUDE = textwrap.dedent(r'''
         (out / f"work-{m.group(1)}-{ph['phase']}.txt").write_text("done")
         if mode == "break":
             (root / "games" / game / "broken").write_text("1")
+        if mode == "human":  # task 가 도는 동안 사람이 하네스를 고쳐 커밋
+            import subprocess
+            (root / "harness" / f"human-{ph['phase']}.txt").write_text("x")
+            subprocess.run(["git", "add", "harness"], cwd=root)
+            subprocess.run(["git", "commit", "-q", "-m", "chore: human edit"], cwd=root)
     print(json.dumps({"total_cost_usd": 0.01, "num_turns": 2, "usage": {"input_tokens": 10, "output_tokens": 5}}))
 ''').lstrip()
 
@@ -171,6 +176,11 @@ class HarnessTest(unittest.TestCase):
         r = self.run_task("1-first")
         self.assertEqual(self.top_status("1-first"), "deferred", r.stdout + r.stderr)
         self.assertIn("범위 밖 수정", (self.tmp / "tasks/ATTENTION.md").read_text())
+
+    def test_human_commit_during_task_is_not_scope_violation(self):
+        (self.tmp / "fake-mode").write_text("human")
+        r = self.run_task("1-first")
+        self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)
 
     def test_task_without_game_stops(self):
         idx = self.tmp / "tasks/1-first/index.json"

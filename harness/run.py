@@ -157,8 +157,11 @@ def live_games() -> list[str]:
 
 
 def changed_paths(task_dir: Path) -> list[str]:
+    """이 task 가 바꾼 파일 — 러너가 이 task 이름으로 만든 커밋 + 아직 커밋 안 된 변경.
+    task 가 도는 동안 사람이 하네스를 고쳐 커밋해도 이 task 의 범위 위반으로 세지 않는다."""
     start = (task_dir / ".start-commit").read_text().strip() if (task_dir / ".start-commit").exists() else "HEAD"
-    tracked = git("diff", "--name-only", start).stdout.split()
+    own = git("log", "--format=", "--name-only", "--fixed-strings", f"--grep=({task_dir.name})", f"{start}..HEAD").stdout.split()
+    tracked = own + git("diff", "--name-only", "HEAD").stdout.split()
     untracked = git("ls-files", "--others", "--exclude-standard").stdout.split()
     return sorted(set(tracked + untracked))
 
