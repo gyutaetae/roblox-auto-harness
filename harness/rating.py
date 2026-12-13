@@ -149,9 +149,9 @@ def rescue(c: dict, rule: dict) -> dict | None:
     """뚜렷한 강점(항목 중앙값 ≥ strong)이 있는데 약한 항목(≤ weak) 때문에 떨어진 후보 → 그 항목만 고칠 대상.
     전체 평균은 강점 하나를 묻어 버린다(Evade=영상 한 컷, Grow a Garden=다음 날 올 이유)."""
     pr = profile(c)
-    strong = {k: v for k, v in pr.items() if v >= rule.get("strong", 8)}
+    strong = {k: v for k, v in pr.items() if v >= rule.get("strong", 8) and k not in rule.get("not_strength", [])}
     weak = {k: v for k, v in pr.items() if v <= rule.get("weak", 4)}
-    if strong and weak:
+    if strong and 0 < len(weak) <= rule.get("max_fix", 2):  # 약점이 많으면 고치는 게 아니라 다른 게임이 된다
         return {"strength": strong, "fix": weak}
     return None
 

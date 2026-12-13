@@ -214,10 +214,12 @@ class CandidatesTest(unittest.TestCase):
         sys.path.insert(0, str(REPO / "harness"))
         import rating as R
         rule = R.rubric()["rule"]
-        crit = {"first60": 6, "comeback": 2, "depth": 3, "social": 4, "clip": 9, "twist": 6}
+        crit = {"first60": 6, "comeback": 2, "depth": 5, "social": 4, "clip": 9, "twist": 6}
         c = {"votes": {"a": 4.2, "b": 4.0, "c": 4.4, "d": 4.1}, "criteria": {j: crit for j in "abcd"}}
         self.assertEqual(R.apply_decision(c, rule), "revise")                      # 영상 9 강점 → 살림
-        self.assertEqual(set(c["rescue"]["fix"]), {"comeback", "depth", "social"})
+        self.assertEqual(set(c["rescue"]["fix"]), {"comeback", "social"})
+        easy = {"votes": c["votes"], "criteria": {j: {**crit, "clip": 5, "first60": 9} for j in "abcd"}}
+        self.assertEqual(R.apply_decision(easy, rule), "drop")                     # 첫 60초만 높은 건 강점으로 안 침
         flat = {"votes": c["votes"], "criteria": {j: {k: 4 for k in crit} for j in "abcd"}}
         self.assertEqual(R.apply_decision(flat, rule), "drop")                     # 강점 없음 → 버림
 

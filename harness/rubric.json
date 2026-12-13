@@ -11,7 +11,11 @@
     "max_revisions": 2,
     "revise_min": 5,
     "strong": 8,
-    "weak": 4
+    "weak": 4,
+    "max_fix": 2,
+    "not_strength": [
+      "first60"
+    ]
   },
   "criteria": [
     {
