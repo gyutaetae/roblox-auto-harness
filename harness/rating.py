@@ -11,7 +11,7 @@ candidates.py 가 부른다(rate · pick · revise-list · tourney · top). 채�
 2. 결정(rubric.json "rule"):
    pass   — 외부 표 중 pass_votes 개 이상이 pass_min 이상이고, floor 이하가 하나도 없다.
    drop   — drop_votes 개 이상이면서 절반 이상이 drop_max 이하.
-   revise — 그 사이. 약점을 모아 생성 쪽이 고쳐 다시 넣는다(최대 max_revisions 번). 넘으면 drop.
+   revise — 그 사이이고 외부 표 중앙값이 revise_min(5) 이상. 5 미만은 drop. 약점을 모아 생성 쪽이 고쳐 다시 넣는다(최대 max_revisions 번). 넘으면 drop.
 3. 토너먼트: pass 후보끼리만 짝 비교. 같은 짝을 순서 바꿔 두 번 물어 둘 다 같은 쪽이면 승, 엇갈리면 무승부.
    Elo(시작 1200, K=32). pick 은 Elo 순.
 4. 보정: judge.py 가 출시 판정을 후보와 anchors.jsonl 에 남기면, 심사 AI 마다 "6점 이상 줬는데 keep 이었나"
@@ -128,6 +128,9 @@ def decide(votes: dict, revisions: int, rule: dict, weights: dict | None = None)
         return "drop"
     if sum(w.get(j, 1.0) for j, x in votes.items() if x >= rule["pass_min"]) >= rule["pass_votes"] and min(v) > rule["floor"]:
         return "pass"
+    med = sorted(v)[len(v) // 2] if len(v) % 2 else sum(sorted(v)[len(v) // 2 - 1:len(v) // 2 + 1]) / 2
+    if med < rule.get("revise_min", 0):
+        return "drop"  # 고쳐도 6~7 까지 오르기 어려운 것 — 고칠 시간을 5점 이상에 쓴다
     return "revise" if revisions < rule["max_revisions"] else "drop"
 
 

@@ -202,11 +202,11 @@ class CandidatesTest(unittest.TestCase):
         import rating as R
         rule = R.rubric()["rule"]
         self.assertEqual(R.decide({"a": 6, "b": 6, "c": 7, "d": 6}, 0, rule), "pass")      # 첫 MVP 같은 점수
-        self.assertEqual(R.decide({"a": 4, "b": 2, "c": 4, "d": 4}, 0, rule), "revise")      # 바닥(4 이하)이 있어 pass 불가 → 고칠 차례
+        self.assertEqual(R.decide({"a": 4, "b": 2, "c": 4, "d": 4}, 0, rule), "drop")        # 중앙값 5 미만 → 고치지 않고 버림      # 바닥(4 이하)이 있어 pass 불가 → 고칠 차례
         self.assertEqual(R.decide({"a": 2, "b": 3, "c": 3, "d": 3}, 0, rule), "drop")
         self.assertEqual(R.decide({"a": 5, "b": 6, "c": 5, "d": 6}, 0, rule), "revise")
         self.assertEqual(R.decide({"a": 5, "b": 6, "c": 5, "d": 6}, 2, rule), "drop")      # 두 번 고쳐도 안 되면
-        self.assertEqual(R.decide({"a": 9, "b": 9, "c": 9, "d": 4}, 0, rule), "revise")    # 바닥 점수
+        self.assertEqual(R.decide({"a": 9, "b": 9, "c": 9, "d": 4}, 0, rule), "revise")    # 바닥 점수 하나 — 중앙 9 라 고칠 가치    # 바닥 점수
         # 출시 결과를 잘 맞힌 AI 표는 무겁다
         self.assertEqual(R.decide({"a": 6, "b": 6, "c": 5, "d": 5}, 0, rule, {"a": 1.5, "b": 1.5}), "pass")
 
