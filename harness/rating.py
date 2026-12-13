@@ -51,7 +51,8 @@ def blind(c: dict) -> dict:
     return {"id": c["id"], "hook": c["hook"], "verb": c["body"].get("verb"), "stack": c["body"].get("stack"),
             "part": {"type": c["part"].get("type"), "what": c["part"].get("what")},
             "first_minute": (c.get("gates", {}).get("G2") or {}).get("evidence", ""),
-            "similar_games": (c.get("gates", {}).get("G4") or {}).get("evidence", "")}
+            "similar_games": (c.get("gates", {}).get("G4") or {}).get("evidence", ""),
+            "when_alone": (c.get("gates", {}).get("G7") or {}).get("evidence", "")}
 
 
 def ask(who: str, prompt: str, timeout: int = 1800) -> str:

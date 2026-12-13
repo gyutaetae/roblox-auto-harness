@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / "harness"))
 POOL = ROOT / "docs" / "refs" / "candidates.jsonl"
 WEIGHTS = {"d1": 3, "social": 2, "ladder": 2, "show": 1, "novel": 1, "cheap": 1}
 PART_TYPES = ("tension", "clock", "social")
-GATES = ("G1", "G3", "G5", "G6")  # 하나라도 실패면 탈락 — 불가능·위험만. G2(첫 재미)·G4(시장)는 채점표(first60·twist)로 옮김
+GATES = ("G1", "G3", "G5", "G6", "G7", "G8")  # 하나라도 실패면 탈락 — 불가능·위험만. G2(첫 재미)·G4(시장)는 채점표(first60·twist)로 옮김
 
 
 def load_pool() -> list[dict]:
@@ -78,7 +78,7 @@ def check(c: dict, pool: list[dict]) -> list[str]:
     for g in GATES:
         v = c["gates"].get(g) or {}
         if v.get("pass") is not True:
-            err.append(f"{g} 통과 아님 — 관문(G1 한 문장·G3 2주 제작·G5 원작과 안 헷갈림·G6 정책) 하나라도 걸리면 탈락")
+            err.append(f"{g} 통과 아님 — 관문(G1 한 문장·G3 2주 제작·G5 원작과 안 헷갈림·G6 정책·G7 혼자 성립·G8 모바일 터치) 하나라도 걸리면 탈락")
         elif len(str(v.get("evidence", "")).strip()) < 8:
             err.append(f"{g} 근거가 비었음")
     for k in WEIGHTS:

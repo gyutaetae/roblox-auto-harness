@@ -176,7 +176,7 @@ class CandidatesTest(unittest.TestCase):
     def cand(self, i, bg, pg, t, verb, ok=True, ip=True):
         return {"id": i, "hook": "심어서 모으는데 밤에 털린다", "body": {"game": bg, "verb": verb, "stack": "coins"},
                 "part": {"game": pg, "type": t, "what": "x"},
-                "gates": {g: {"pass": ok, "evidence": "근거 문장이 있다"} for g in ("G1", "G2", "G3", "G4", "G5", "G6")},
+                "gates": {g: {"pass": ok, "evidence": "근거 문장이 있다"} for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")},
                 "score": {"d1": 3, "social": 2, "ladder": 2, "show": 1, "novel": 1, "cheap": 1},
                 "prediction": {"vs_benchmark": "above", "why": "시계", "first_death": "지루"}, "ip_free": ip}
 
