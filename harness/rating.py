@@ -32,7 +32,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUBRIC = ROOT / "harness" / "rubric.json"
 ANCHORS = ROOT / "docs" / "refs" / "anchors.jsonl"
-JUDGES = ["codex", "grok", "gemini", "second"]
+# 심사 목소리 — harness.json rating.judges (ask.py 이름). 서로 다른 회사 모델일수록 좋다; 빠진 목소리는 표 없이 진행(min_judges)
+JUDGES = (json.loads((ROOT / "harness.json").read_text(encoding="utf-8")).get("rating") or {}).get(
+    "judges", ["codex", "grok", "gemini", "second"])
 BATCH = 8
 
 

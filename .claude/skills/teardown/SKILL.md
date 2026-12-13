@@ -14,7 +14,7 @@ description: 인기 로블록스 게임을 합법적으로 분해해서 레퍼�
 ## 순서
 1. **숫자** — `python3 harness/roblox_api.py snapshot <placeId>` (동접·방문·좋아요율·나이·하루 방문·패스 가격). 같은 게임은 주 1회 다시 찍어 추세를 본다.
 2. **자료 모으기** — 웹 조사는 다른 모델에게 맡겨 Claude 사용량을 아낀다:
-   `python3 harness/ask.py grok --component teardown "<게임> 로블록스: 핵심 반복·첫 5분·업데이트 이력·개발자 인터뷰·사용 라이브러리. 항목마다 출처 URL"`
+   `python3 harness/ask.py search --component teardown "<게임> 로블록스: 핵심 반복·첫 5분·업데이트 이력·개발자 인터뷰·사용 라이브러리. 항목마다 출처 URL"`
    긴 영상 자막·위키를 대량으로 읽을 땐 `ask.py gemini --model gemini-4-hydrogen-high`.
 3. **분해** — `docs/templates/teardown.md` 를 채운다. 문장마다 `[확인: URL]` 또는 `[추정: 근거]`. 근거 없는 칸은 비워 둔다(지어내지 않는다).
 4. **가져올 것 / 버릴 것** — 우리 게임 한 장의 기둥과 비교해 구조 3개 이하만 "가져올 것"으로. 표현·테마·이름은 늘 "버릴 것".

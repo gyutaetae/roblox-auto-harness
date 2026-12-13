@@ -52,7 +52,23 @@
       "model": "gemini-4-neon-high",
       "council_model": "gemini-4-carbon-high",
       "fast_model": "gemini-4-hydrogen-high"
+    },
+    "search": {
+      "cmd": [
+        "grok",
+        "-p"
+      ],
+      "model": "grok-4.7"
     }
+  },
+  "rating": {
+    "judges": [
+      "codex",
+      "grok",
+      "gemini",
+      "second"
+    ],
+    "why": "교차 심사 목소리(ask.py 이름). 회사가 다를수록 좋다. 한도가 빨리 닳는 목소리는 빼고, 하나가 죽어도 min_judges(3) 를 넘게 4개를 둔다"
   },
   "phase": {
     "timeout_sec": 3600,

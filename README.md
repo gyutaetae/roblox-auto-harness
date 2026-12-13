@@ -82,7 +82,7 @@ touch tasks/STOP                  # 멈추기(지우면 다시 돈다)
 | | | |
 |---|---|---|
 | 러너 | [`harness/run.py`](harness/run.py) · [`loop.sh`](harness/loop.sh) | 큐, phase 실행, 게이트, 한도 대기, 미루기, 다음 일, 실측 |
-| 다른 모델 | [`harness/ask.py`](harness/ask.py) | Codex·Grok·Gemini·두 번째 Claude 계정에 읽기 전용으로 묻기(실패해도 안 막음) |
+| 다른 모델 | [`harness/ask.py`](harness/ask.py) | external 에 등록한 CLI(Codex·Grok·agy)와 두 번째 Claude 에 읽기 전용으로 묻기 — 이름은 역할(search 등)로도(실패해도 안 막음) |
 | 새 게임 | [`harness/new_game.py`](harness/new_game.py) | 게임 폴더 + 브라우저 에이전트(예: Aside)로 비공개 경험 생성·배포 키 권한 추가 |
 | 배포 | [`harness/publish.py`](harness/publish.py) | rojo build → Open Cloud Saved/Published |
 | 후보 | [`harness/candidates.py`](harness/candidates.py) | 섞기 후보 풀 — 관문·IP·중복·묶음 다양성을 코드로 검사 |

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """다른 모델에게 읽기 전용으로 묻는다 — 교차 검증·회의·화면 판정용. 코드는 절대 고치지 않게 부른다.
 
-  python3 harness/ask.py <codex|grok|gemini|second> [--model 모델] [--component 이름] [--image 파일 ...] [-f 프롬프트파일 | "프롬프트"]
+  python3 harness/ask.py <harness.json external 의 이름(codex·grok·gemini·search…)|second> [--model 모델] [--component 이름] [--image 파일 ...] [-f 프롬프트파일 | "프롬프트"]
 
 - second = Claude 의 목소리. harness.json external.second 가 있으면 그 CLI(예: agy 로 Claude Opus), 없으면 두 번째 Claude 계정(accounts.second).
-- external 의 cmd 가 agy(Antigravity CLI)면 `--model` 로 Gemini·Claude 어느 모델이든 같은 방식으로 부른다.
+- 부르는 방식은 이름이 아니라 external.<이름>.cmd 의 CLI(codex·grok·agy)로 정한다 — 역할 이름(search 등)을 아무 CLI 에 걸 수 있다.
 - 실패해도 막지 않는다: 답 대신 `(unavailable: 이유)` 를 찍고 exit 0 — 부른 쪽은 그 목소리 없이 계속한다.
 - 호출마다 .harness/metrics.jsonl 에 type=ask 로 남겨 `run.py measure` 가 구성요소별 사용량을 센다.
 """
@@ -33,9 +33,9 @@ def build(who: str, prompt: str, images: list[str], model: str = "") -> tuple[li
     if model:
         if who == "second" and not ext:
             cfg.setdefault("accounts", {}).setdefault("second", {})["model"] = model
-        elif who == "codex":
-            c = list(cfg["external"]["codex"]["cmd"])
-            cfg["external"]["codex"]["cmd"] = (c[: c.index("-m") + 1] + [model] + c[c.index("-m") + 2:]) if "-m" in c else c + ["-m", model]
+        elif ext and Path(ext["cmd"][0]).name == "codex":
+            c = list(ext["cmd"])
+            ext["cmd"] = (c[: c.index("-m") + 1] + [model] + c[c.index("-m") + 2:]) if "-m" in c else c + ["-m", model]
         else:
             cfg["external"][who]["model"] = model
     env = dict(os.environ)
@@ -47,22 +47,23 @@ def build(who: str, prompt: str, images: list[str], model: str = "") -> tuple[li
         env["CLAUDE_CONFIG_DIR"] = os.path.expanduser(acc.get("config_dir", "~/.claude-pro2"))
         cmd = [os.environ.get("CLAUDE_BIN", "claude"), "-p", prompt, "--model", acc.get("model", "claude-opus-5-5"),
                "--disallowedTools", "Edit,Write,NotebookEdit,Bash"]
-    elif who == "codex":
+    elif not ext:
+        raise SystemExit(f"모르는 대상: {who} (harness.json external 에 없음)")
+    elif (cli := Path(ext["cmd"][0]).name) == "codex":
         out_file = tempfile.mktemp(suffix=".txt")
-        cmd = list(cfg["external"]["codex"]["cmd"]) + ["-o", out_file]
+        cmd = list(ext["cmd"]) + ["-o", out_file]
         for im in images:
             cmd += ["-i", im]
         cmd.append(prompt)
-    elif who == "grok":
-        ext = cfg["external"]["grok"]
+    elif cli == "grok":
         cmd = list(ext["cmd"]) + (["-m", ext["model"]] if ext.get("model") else []) + [prompt]
-    elif ext and Path(ext["cmd"][0]).name == "agy":  # gemini·second 등 — agy 는 모델만 바꿔 부른다
+    elif cli == "agy":  # gemini·second·search 등 — agy 는 모델만 바꿔 부른다
         cmd = list(ext["cmd"]) + (["--model", ext["model"]] if ext.get("model") else [])
         for d in {str(Path(im).resolve().parent) for im in images}:
             cmd += ["--add-dir", d]
         cmd += ["-p", prompt]
     else:
-        raise SystemExit(f"모르는 대상: {who}")
+        raise SystemExit(f"모르는 CLI: {cli}")
     return cmd, env, out_file
 
 

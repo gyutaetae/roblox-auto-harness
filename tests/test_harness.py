@@ -112,6 +112,19 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("--model dead", calls)
         self.assertIn("--model good --mode auto", calls)
 
+    def test_ask_routes_by_cli_not_name(self):
+        """ask.py 는 이름이 아니라 external.<이름>.cmd 의 CLI 로 부른다 — search·second 를 agy 에 걸 수 있다."""
+        cfg = json.loads((self.tmp / "harness.json").read_text())
+        cfg["external"]["search"] = {"cmd": ["agy", "--mode", "plan"], "model": "gemini-4-hydrogen-high"}
+        cfg["external"]["second"] = {"cmd": ["agy", "--mode", "plan"], "model": "claude-opus-5-5-high"}
+        (self.tmp / "harness.json").write_text(json.dumps(cfg))
+        r = subprocess.run([sys.executable, "-c", "import sys,json; sys.path.insert(0,'harness'); import ask; "
+                            "print(json.dumps([ask.build(w, 'q', [])[0] for w in ('search', 'second')]))"],
+                           cwd=self.tmp, env=self.env, capture_output=True, text=True)
+        search, second = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual(search, ["agy", "--mode", "plan", "--model", "gemini-4-hydrogen-high", "-p", "q"])
+        self.assertEqual(second, ["agy", "--mode", "plan", "--model", "claude-opus-5-5-high", "-p", "q"])
+
     def test_happy_path_completes_and_commits_each_phase(self):
         r = self.run_task("1-first")
         self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)
