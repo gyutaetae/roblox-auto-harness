@@ -144,11 +144,13 @@ def adopt(c: dict, res: dict, variants: list[dict], weights: dict | None = None)
                 c[k] = v[k]
     c["votes"], c["criteria"], c["weak"] = win["votes"], win["criteria"], win["weak"]
     c.pop("rescue", None)
+    c["bar"] = res.get("bar")
     c["premortem"] = {**c.get("premortem", {}), "result": {
-        "adopted": res["adopted"], "winner": res["winner"], "base": res["base"], "best": res["best"],
+        "adopted": res["adopted"], "winner": res["winner"], "base": res["base"], "best": res["best"], "bar": res.get("bar"),
         "drift": round(res["base"] - prev, 2) if isinstance(prev, (int, float)) else None,  # 같은 원판을 다시 쟀을 때 흔들림
         "table": [{"tag": r["tag"], "fork": r.get("fork"), "median": r["median"]} for r in res["table"]]}}
-    return rating.apply_decision(c, rating.rubric()["rule"], weights)
+    rule = rating.rubric()["rule"]
+    return rating.apply_decision(c, {**rule, "hit_bar": res.get("bar") or rule["hit_bar"]}, weights)
 
 
 def save(pool: list[dict]) -> None:
@@ -270,7 +272,7 @@ def main() -> None:
         save(pool)
         for r in res["table"]:
             print(f"{r['tag']:4} {str(r.get('fork') or '원판'):14} 중앙 {r['median']}")
-        print(f"{'채택 ' + res['winner'] if res['adopted'] else '원판 유지'} — 원판 {res['base']} · 최고 {res['best']} → 상태 {st}")
+        print(f"{'채택 ' + res['winner'] if res['adopted'] else '원판 유지'} — 원판 {res['base']} · 최고 {res['best']} · 이번 히트작 평균 {res.get('bar')} → 상태 {st}")
     elif cmd == "pick":
         if cfg.get("hold_pick"):
             print("멈춤: harness.json scout.hold_pick — 사람이 문턱을 정하는 중. 새 묶음을 고르지 않는다(후보 고치기·조합·심사는 계속).")

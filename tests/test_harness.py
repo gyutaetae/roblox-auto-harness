@@ -246,6 +246,24 @@ class CandidatesTest(unittest.TestCase):
         self.assertGreater(pool[0]["elo"], 1200)                                       # 두 순서 모두 aa 승
         self.assertEqual([c["id"] for c in C.pick(pool, 3)], ["aa-one", "bb-two"])     # 통과작만, 모자라면 비움
 
+    def test_bar_is_hits_judged_in_same_run(self):
+        sys.path.insert(0, str(REPO / "harness"))
+        import rating as R
+        rb = R.rubric()
+        keys = [c["key"] for c in rb["criteria"]]
+        refs = R.ref_hits()
+        self.assertTrue(refs and all(r["id"].startswith("ref-") for r in refs))
+        def fake(who, prompt):  # 이번 심사에서는 히트작이 모두 8점 → 7점 후보는 문턱 밑
+            out = {r["id"]: {**{k: 8 for k in keys}, "weak": "w"} for r in refs if f'"{r["id"]}"' in prompt}
+            if '"aa-one"' in prompt:
+                out["aa-one"] = {**{k: 7 for k in keys}, "weak": "w"}
+            return json.dumps(out)
+        pool = [self.cand("aa-one", "A", "B", "clock", "dig")]
+        out = R.rate(pool, asker=fake)
+        self.assertEqual(out["bar"], [8.0])
+        self.assertEqual(pool[0]["status"], "revise")
+        self.assertEqual(pool[0]["bar"], 8.0)
+
     def test_premortem_variants_adopt_only_clear_gain(self):
         sys.path.insert(0, str(REPO / "harness"))
         import candidates as C

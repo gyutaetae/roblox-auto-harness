@@ -191,22 +191,55 @@ def apply_decision(c: dict, rule: dict, weights: dict | None = None) -> str:
     return st
 
 
+VALIDATION = ROOT / "docs" / "refs" / "rubric-validation.json"
+
+
+def as_cand(i: dict, prefix: str = "") -> dict:
+    """검증 세트 한 줄(실제 성공·실패작의 기획 단계 설명) → 심사에 넣을 후보 모양."""
+    return {"id": prefix + i["id"], "hook": i["hook"], "body": {"verb": i["verb"], "stack": i["stack"]}, "part": i["part"],
+            "gates": {"G2": {"evidence": i["first_minute"]}}}
+
+
+def ref_hits() -> list[dict]:
+    """같은 심사에 섞을 실제 히트작(이름 가림). 심사 AI 는 매번 0.5~1.4점씩 흔들려서(같은 채점표로 다시 재니 히트작 평균
+    5.99 → 6.49, 2026-12-13) 다른 날 잰 히트작 평균과 비교하면 문턱이 흔들린다 — 같은 순간에 같이 잰다."""
+    if not VALIDATION.exists():
+        return []
+    return [as_cand(i, "ref-") for i in json.loads(VALIDATION.read_text(encoding="utf-8")) if i.get("truth") == "hit"]
+
+
+def run_bar(res: dict, refs: list[dict], rule: dict, weights: dict | None = None) -> float:
+    """이번 심사에서 같이 잰 히트작들의 무게 중앙값 평균 = 이번 문턱. 히트작을 반 넘게 못 쟀으면 저장된 hit_bar."""
+    ms = []
+    for r in refs:
+        votes = {w: d[r["id"]]["overall"] for w, d in res.items() if r["id"] in d}
+        if len(votes) >= rule["min_judges"]:
+            ms.append(wmedian(votes, weights))
+    if refs and len(ms) * 2 > len(refs):
+        top = sorted(ms, reverse=True)
+        return round(sum(top[:3]) / 3, 2) if rule.get("hit_bar_mode") == "top3" else round(sum(ms) / len(ms), 2)
+    return rule["hit_bar"]
+
+
 def rate(pool: list[dict], asker=ask) -> dict:
     """심사 안 된(또는 고쳐서 다시 넣은) 후보를 심사하고 status 를 매긴다. 결과 요약을 돌려준다."""
     rb = rubric()
     todo = [c for c in pool if not c.get("picked") and c.get("status") in (None, "new")]
     if not todo:
         return {}
-    res = judge_all(todo, rb, asker)
+    refs = ref_hits()
+    res = judge_all(todo + refs, rb, asker)
     weights = calibrate(pool)
-    out: dict[str, list] = {}
+    rule = {**rb["rule"], "hit_bar": run_bar(res, refs, rb["rule"], weights)}
+    out: dict[str, list] = {"bar": [rule["hit_bar"]]}
     for c in todo:
         detail = {w: r[c["id"]] for w, r in res.items() if c["id"] in r}
         c["votes"] = {w: d["overall"] for w, d in detail.items()}
         c["criteria"] = {w: {k: v for k, v in d.items() if k not in ("weak", "overall")} for w, d in detail.items()}
         c["weak"] = [f"{w}: {d['weak']}" for w, d in detail.items() if d.get("weak")]
         c.pop("rescue", None)
-        st = apply_decision(c, rb["rule"], weights)
+        c["bar"] = rule["hit_bar"]  # 이 후보를 잰 순간의 히트작 평균
+        st = apply_decision(c, rule, weights)
         out.setdefault(st, []).append(c["id"])
     return out
 
@@ -264,15 +297,11 @@ def calibrate(pool: list[dict]) -> dict:
     return {w: round(0.5 + sum(h) / len(h), 2) if len(h) >= 3 else 1.0 for w, h in hit.items()}
 
 
-VALIDATION = ROOT / "docs" / "refs" / "rubric-validation.json"
-
-
 def validate(asker=ask) -> list[dict]:
     """채점표 검증: 실제 성공·실패작(이름을 가린 기획 단계 설명)을 눈금 없이 심사해 규칙이 둘을 가르는지."""
     global anchors
     items = json.loads(VALIDATION.read_text(encoding="utf-8"))
-    cands = [{"id": i["id"], "hook": i["hook"], "body": {"verb": i["verb"], "stack": i["stack"]}, "part": i["part"],
-              "gates": {"G2": {"evidence": i["first_minute"]}}} for i in items]
+    cands = [as_cand(i) for i in items]
     keep, anchors = anchors, (lambda: [])  # 눈금에 같은 게임이 있으면 정답이 샌다
     try:
         rb = rubric()
@@ -320,7 +349,9 @@ def compare_variants(orig: dict, variants: list[dict], asker=ask, weights: dict 
     rb = rubric()
     rule = rb["rule"]
     tagged = [{**orig, "id": f"{orig['id']}--v0"}] + [{**v, "id": f"{orig['id']}--v{i + 1}"} for i, v in enumerate(variants)]
-    res = judge_all(tagged, rb, asker)
+    refs = ref_hits()
+    res = judge_all(tagged + refs, rb, asker)
+    bar = run_bar(res, refs, rule, weights)
     table = []
     for t in tagged:
         detail = {w: r[t["id"]] for w, r in res.items() if t["id"] in r}
@@ -332,8 +363,8 @@ def compare_variants(orig: dict, variants: list[dict], asker=ask, weights: dict 
                       "median": wmedian(votes, weights) if ok else None, "fork": t.get("fork")})
     base = table[0]["median"]
     if base is None:
-        return {"table": table, "winner": None, "adopted": False}  # 원판을 다시 못 쟀으면 비교하지 않는다
+        return {"table": table, "winner": None, "adopted": False, "bar": bar}  # 원판을 다시 못 쟀으면 비교하지 않는다
     best = max((r for r in table if r["median"] is not None), key=lambda r: r["median"])
     adopted = best["tag"] != "v0" and best["median"] >= base + rule.get("premortem_margin", 0.3)
     win = best if adopted else table[0]
-    return {"table": table, "winner": win["tag"], "adopted": adopted, "base": base, "best": best["median"]}
+    return {"table": table, "winner": win["tag"], "adopted": adopted, "base": base, "best": best["median"], "bar": bar}
