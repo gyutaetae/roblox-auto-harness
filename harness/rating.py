@@ -11,7 +11,7 @@ candidates.py 가 부른다(rate · pick · revise-list · tourney · top). 채�
 2. 결정(rubric.json "rule", 아래 decide 참고 — 실제 성공·실패작 검증 세트로 맞춘 값):
    drop   — 무게 중앙값 4 미만.
    pass   — 중앙값 6 이상, 또는 5 이상이면서 first60 말고 튀는 항목(8 이상)이 있음.
-   revise — 그 사이. 튀는 강점이 있으면 rescue(약한 항목만 고친다). 최대 max_revisions 번, 넘으면 drop.
+   revise — 중앙값 5 이상이면 고친다. 4~5 는 튀는 강점이 있을 때만(rescue: 약한 항목만 고친다), 아니면 drop. 최대 max_revisions 번, 넘으면 drop.
    검증: `candidates.py validate` — 실제 성공·실패작을 이름 가리고 심사해 규칙이 둘을 가르는지 본다(채점표를 바꾸면 돌린다).
 3. 토너먼트: pass 후보끼리만 짝 비교. 같은 짝을 순서 바꿔 두 번 물어 둘 다 같은 쪽이면 승, 엇갈리면 무승부.
    Elo(시작 1200, K=32). pick 은 Elo 순.
@@ -182,6 +182,8 @@ def apply_decision(c: dict, rule: dict, weights: dict | None = None) -> str:
         r = rescue(c, rule)
         if r:
             c["rescue"] = r  # 강점은 두고 이 항목만 고친다
+        elif c["median"] < rule.get("revise_min", 0):
+            st = "drop"  # 4~5 는 튀는 강점이 있을 때만 고친다(사람 결정 2026-12-13: 고칠 시간은 5 이상과 강점 있는 것에)
     c["status"] = "new" if st == "unrated" else st
     if st == "pass":
         c.setdefault("elo", 1200)
