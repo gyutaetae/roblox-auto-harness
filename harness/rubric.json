@@ -9,7 +9,9 @@
     "drop_max": 3,
     "drop_votes": 2,
     "max_revisions": 2,
-    "revise_min": 5
+    "revise_min": 5,
+    "strong": 8,
+    "weak": 4
   },
   "criteria": [
     {

@@ -210,6 +210,17 @@ class CandidatesTest(unittest.TestCase):
         # 출시 결과를 잘 맞힌 AI 표는 무겁다
         self.assertEqual(R.decide({"a": 6, "b": 6, "c": 5, "d": 5}, 0, rule, {"a": 1.5, "b": 1.5}), "pass")
 
+    def test_rescue_strength_with_one_weakness(self):
+        sys.path.insert(0, str(REPO / "harness"))
+        import rating as R
+        rule = R.rubric()["rule"]
+        crit = {"first60": 6, "comeback": 2, "depth": 3, "social": 4, "clip": 9, "twist": 6}
+        c = {"votes": {"a": 4.2, "b": 4.0, "c": 4.4, "d": 4.1}, "criteria": {j: crit for j in "abcd"}}
+        self.assertEqual(R.apply_decision(c, rule), "revise")                      # 영상 9 강점 → 살림
+        self.assertEqual(set(c["rescue"]["fix"]), {"comeback", "depth", "social"})
+        flat = {"votes": c["votes"], "criteria": {j: {k: 4 for k in crit} for j in "abcd"}}
+        self.assertEqual(R.apply_decision(flat, rule), "drop")                     # 강점 없음 → 버림
+
     def test_rate_revise_and_tourney(self):
         sys.path.insert(0, str(REPO / "harness"))
         import candidates as C

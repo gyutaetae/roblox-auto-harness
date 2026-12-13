@@ -63,7 +63,7 @@ description: 유행하는 게임 두 개의 구조를 섞은 새 게임 후보�
 ## 6. 묶음 고르기 — 심사 → 고쳐서 재심사 → 토너먼트 (코드: `harness/rating.py`, 채점표: `harness/rubric.json`)
 - **블라인드 교차 심사.** Codex·Grok·Gemini·두 번째 Claude 가 우리 점수·예측·원작 이름을 모른 채, 채점표 항목마다 0~10 과 약점 한 줄을 낸다. 8개씩, AI 마다 순서를 섞는다. 실제 성공·실패작(눈금)을 같이 보여 점수 감각을 맞춘다. 만든 Claude 의 자체 점수는 표에 넣지 않는다.
 - **시작 문턱(풀 크기와 상관없이 고정):** 외부 4표 중 3표 이상이 6점 이상이고 4점 이하가 없을 때만 `pass`. 아니면 시작도 하지 않는다 — 쓰레기 게임을 만드느니 늦게 만든다.
-- **고쳐서 재심사:** 그 사이(`revise`)는 심사 AI 들의 약점(`candidates.py revise-list`)을 읽고 갈고리·부품·첫 5분을 고친 판을 `"revises": "<id>"` 로 다시 넣는다. 외부 표 중앙값이 5 이상인 것만 고친다(5 미만은 바로 `drop` — 고칠 시간을 가능성 있는 것에 쓴다). 최대 2번, 넘으면 `drop`.
+- **고쳐서 재심사:** 그 사이(`revise`)는 심사 AI 들의 약점(`candidates.py revise-list`)을 읽고 갈고리·부품·첫 5분을 고친 판을 `"revises": "<id>"` 로 다시 넣는다. 외부 표 중앙값이 5 이상인 것만 고친다(5 미만은 바로 `drop` — 고칠 시간을 가능성 있는 것에 쓴다). 단 어느 항목이 8 이상인데 다른 항목이 4 이하라 떨어진 것은 `rescue` 로 살려 그 항목만 고친다. 최대 2번, 넘으면 `drop`.
 - **토너먼트:** `pass` 후보끼리만 짝 비교(같은 짝을 순서 바꿔 두 번, 엇갈리면 무승부) → Elo. `pick` 은 Elo 1위부터. 통과작이 모자라면 자리를 비운다.
 - 고른 묶음을 `council`(큰 갈림길)로 보낸다. 질문: "각자 한 줄 갈고리, 가장 먼저 죽을 이유".
 - **한 묶음 안에서는 `시계`·`긴장`·`남` 부품이 서로 달라야 한다.** 무엇이 먹히는지 배우려는 실험이고, 비슷한 게임을 여러 개 올리면 스팸 규정에 걸린다.
@@ -86,11 +86,19 @@ description: 유행하는 게임 두 개의 구조를 섞은 새 게임 후보�
 - 풀은 `docs/refs/candidates.jsonl` 한 곳뿐이다. 넣고 빼는 일은 `harness/candidates.py` 만 한다(손으로 고치지 않는다).
 - 풀이 목표(`harness.json` scout.pool_target, 기본 100)보다 작으면 next-task 가 채우기 task 를 만든다. task 하나에 `scout.per_task` 개(기본 10)씩 만들고, 모델은 `models.scout`(기본 Fable)를 쓴다.
 - 한 채우기 task 의 순서 (계속 경쟁시켜 가장 가능성 높은 것만 남긴다)
-  1. **고칠 차례부터:** `candidates.py revise-list` 의 후보를 약점대로 고쳐 `"revises"` 로 다시 넣는다.
-  2. **상위끼리 섞기(진화):** `candidates.py top 10` 의 Elo 상위 후보끼리, 또는 상위 후보 + 새 원작으로 몸통·부품을 바꿔 끼운 새 후보.
-  3. **새 원작:** `roblox_api.py chart top-trending`·`up-and-coming` 과 `docs/refs/solo-hits.md`(1~3인 성공 사례) 에서 자격(§1)을 통과한 원작을 teardown 하고 "몸통 + 부품 하나" 짝을 만든다.
-  4. 관문을 확인하고(G4 는 `ask.py grok` 검색), 우리 점수와 예측을 적어 `candidates.py add`.
-  5. 마지막에 `candidates.py rate` 로 이번에 넣은 것을 심사한다(결과는 다음 task 가 본다).
+  1. **고칠 차례부터:** `candidates.py revise-list` 를 본다.
+     - `rescue` 가 있으면(뚜렷한 강점이 있는데 약한 항목 때문에 떨어진 것): **강점은 건드리지 말고 `rescue.fix` 항목만** `docs/refs/strengths.md` 의 그 항목 장치로 보강한다.
+     - 없으면 `profile`(항목별 중앙값)에서 가장 낮은 항목 하나를 strengths.md 장치로 바꾼다. 심사 AI 들의 `weak` 를 근거로 적는다.
+     - 고친 판은 `"revises": "<id>"` 로 다시 넣는다.
+  2. **강점 조합(새 후보의 기본 방법):** 성공작의 강점만 모은다.
+     - 몸통: first60·depth 가 강한 성공작의 `동사 + 쌓이는 것`.
+     - 부품 하나: 그 몸통이 가장 약한 항목을 strengths.md 에서 10점 장치로 채운다(대개 comeback 이나 social). 부품은 여전히 **하나** — 2주 제작(G3)과 갈고리 한 문장(G1)을 지킨다.
+     - clip 은 따로 부품을 늘리지 말고 몸통·부품의 표현을 과장해서 얻는다(거대함·기괴함·공개 순간).
+     - 각 후보에 `"strength_plan": {"<항목>": "<장치> (<가진 게임>)"}` 을 적는다 — 어느 강점을 노렸는지 나중에 출시 결과와 맞춰 본다.
+  3. **상위끼리 섞기(진화):** `candidates.py top 10` 의 Elo 상위 두 후보에서 각자 가장 강한 항목(profile)을 하나씩 가져와 새 후보. 둘 다 같은 몸통이면 하지 않는다.
+  4. **새 원작:** `roblox_api.py chart top-trending`·`up-and-coming` 에서 자격(§1)을 통과한 원작을 teardown 하고, 그 원작의 강점 장치를 strengths.md 에 더한 뒤 2번 방법으로 쓴다.
+  5. 관문을 확인하고(G4 는 `ask.py grok` 검색), 우리 점수와 예측을 적어 `candidates.py add`.
+  6. 마지막에 `candidates.py rate` 로 이번에 넣은 것을 심사한다(결과는 다음 task 가 본다).
 - `add` 가 코드로 막는 것
   - 관문 하나라도 pass 가 아니거나 근거가 없는 것
   - `ip_free` 가 아닌 것(원작 IP·브랜드·캐릭터·밈 금지 — 우리는 처음부터 만든다)

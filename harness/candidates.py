@@ -164,7 +164,8 @@ def main() -> None:
         for c in pool:
             if c.get("status") == "revise":
                 print(json.dumps({"id": c["id"], "hook": c["hook"], "revisions": c.get("revisions", 0),
-                                  "votes": c.get("votes"), "weak": c.get("weak")}, ensure_ascii=False))
+                                  "votes": c.get("votes"), "profile": rating.profile(c), "rescue": c.get("rescue"),
+                                  "weak": c.get("weak")}, ensure_ascii=False))
     elif cmd == "tourney":
         g = rating.tourney(pool)
         save(pool)
