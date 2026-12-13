@@ -201,14 +201,13 @@ class CandidatesTest(unittest.TestCase):
         sys.path.insert(0, str(REPO / "harness"))
         import rating as R
         rule = R.rubric()["rule"]
-        self.assertEqual(R.decide({"a": 6, "b": 6, "c": 7, "d": 6}, 0, rule), "pass")      # 첫 MVP 같은 점수
-        self.assertEqual(R.decide({"a": 4, "b": 2, "c": 4, "d": 4}, 0, rule), "drop")        # 중앙값 5 미만 → 고치지 않고 버림      # 바닥(4 이하)이 있어 pass 불가 → 고칠 차례
-        self.assertEqual(R.decide({"a": 2, "b": 3, "c": 3, "d": 3}, 0, rule), "drop")
-        self.assertEqual(R.decide({"a": 5, "b": 6, "c": 5, "d": 6}, 0, rule), "revise")
-        self.assertEqual(R.decide({"a": 5, "b": 6, "c": 5, "d": 6}, 2, rule), "drop")      # 두 번 고쳐도 안 되면
-        self.assertEqual(R.decide({"a": 9, "b": 9, "c": 9, "d": 4}, 0, rule), "revise")    # 바닥 점수 하나 — 중앙 9 라 고칠 가치    # 바닥 점수
-        # 출시 결과를 잘 맞힌 AI 표는 무겁다
-        self.assertEqual(R.decide({"a": 6, "b": 6, "c": 5, "d": 5}, 0, rule, {"a": 1.5, "b": 1.5}), "pass")
+        self.assertEqual(R.decide({"a": 6, "b": 6, "c": 7, "d": 6}, 0, rule), "pass")          # 첫 MVP 같은 점수
+        self.assertEqual(R.decide({"a": 3.3, "b": 3.7, "c": 3.2, "d": 3.0}, 0, rule), "drop")  # 실패작 대
+        self.assertEqual(R.decide({"a": 5, "b": 5.5, "c": 8, "d": 5}, 0, rule, None, {"depth": 8}), "pass")  # 튀는 강점
+        self.assertEqual(R.decide({"a": 5, "b": 5.5, "c": 8, "d": 5}, 0, rule, None, {"first60": 9}), "revise")
+        self.assertEqual(R.decide({"a": 5, "b": 5, "c": 5, "d": 5}, 2, rule), "drop")          # 두 번 고쳐도 안 되면
+        self.assertEqual(R.wmedian({"a": 4, "b": 6, "c": 6, "d": 8}), 6)
+        self.assertEqual(R.wmedian({"a": 4, "b": 6, "c": 5, "d": 8}, {"a": 3}), 4.5)           # 잘 맞힌 AI 가 무겁다
 
     def test_rescue_strength_with_one_weakness(self):
         sys.path.insert(0, str(REPO / "harness"))
@@ -216,12 +215,11 @@ class CandidatesTest(unittest.TestCase):
         rule = R.rubric()["rule"]
         crit = {"first60": 6, "comeback": 2, "depth": 5, "social": 4, "clip": 9, "twist": 6}
         c = {"votes": {"a": 4.2, "b": 4.0, "c": 4.4, "d": 4.1}, "criteria": {j: crit for j in "abcd"}}
-        self.assertEqual(R.apply_decision(c, rule), "revise")                      # 영상 9 강점 → 살림
-        self.assertEqual(set(c["rescue"]["fix"]), {"comeback", "social"})
+        self.assertEqual(R.apply_decision(c, rule), "revise")
+        self.assertEqual(set(c["rescue"]["fix"]), {"comeback", "social"})                # 영상 9 는 두고 약점만
         easy = {"votes": c["votes"], "criteria": {j: {**crit, "clip": 5, "first60": 9} for j in "abcd"}}
-        self.assertEqual(R.apply_decision(easy, rule), "drop")                     # 첫 60초만 높은 건 강점으로 안 침
-        flat = {"votes": c["votes"], "criteria": {j: {k: 4 for k in crit} for j in "abcd"}}
-        self.assertEqual(R.apply_decision(flat, rule), "drop")                     # 강점 없음 → 버림
+        R.apply_decision(easy, rule)
+        self.assertNotIn("rescue", easy)                                                    # 첫 60초만 높은 건 강점 아님
 
     def test_rate_revise_and_tourney(self):
         sys.path.insert(0, str(REPO / "harness"))

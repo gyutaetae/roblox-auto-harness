@@ -3,19 +3,17 @@
   "judge_role": "너는 로블록스 게임 기획 심사위원이다. 1~3명이 2주 안에 만든 첫 버전을 냈을 때, 광고 없이 실제 플레이어가 60초 안에 빠지지 않고, 다음 날·28일 뒤에도 돌아오고, 친구를 데려오고, 영상으로 퍼질지를 냉정하게 본다. 후한 점수는 우리를 망친다: 6점은 '실제로 내 볼 가치가 있다', 8점 이상은 아래 성공작급일 때만 준다.",
   "rule": {
     "min_judges": 3,
-    "pass_min": 6,
-    "pass_votes": 3,
-    "floor": 4,
-    "drop_max": 3,
-    "drop_votes": 2,
-    "max_revisions": 2,
-    "revise_min": 5,
+    "drop_below": 4,
+    "pass_median": 6,
+    "pass_with_peak": 5,
     "strong": 8,
-    "weak": 4,
-    "max_fix": 2,
     "not_strength": [
       "first60"
-    ]
+    ],
+    "weak": 4,
+    "max_fix": 2,
+    "max_revisions": 2,
+    "why": "2026-12-13 검증: 실제 성공 8·실패 6을 이름 가리고 심사 — 실패 모두 중앙 ≤3.3, 성공 모두 ≥4.6. 옛 규칙(3표≥6·바닥>4)은 성공 8개 중 2개만 통과. 이 규칙은 성공 5개 통과·3개 고칠 차례, 실패 0개 통과."
   },
   "criteria": [
     {

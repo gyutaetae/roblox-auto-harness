@@ -8,11 +8,11 @@ candidates.py 가 부른다(rate · pick · revise-list · tourney · top). 채�
 1. 심사: 외부 AI 4개(Codex·Grok·Gemini·두 번째 Claude)가 우리 점수·예측·원작 이름을 모른 채,
    채점표 항목마다 0~10 과 약점 한 줄을 낸다. 8개씩 끊고 AI 마다 순서를 섞는다(위치 편향).
    만든 Claude 의 자체 점수는 표에 넣지 않는다(자기 편향). 기록만 남겨 나중에 맞힌 정도를 본다.
-2. 결정(rubric.json "rule"):
-   pass   — 외부 표 중 pass_votes 개 이상이 pass_min 이상이고, floor 이하가 하나도 없다.
-   drop   — drop_votes 개 이상이면서 절반 이상이 drop_max 이하.
-   revise — 그 사이이고 외부 표 중앙값이 revise_min(5) 이상. 5 미만은 drop. 단 뚜렷한 강점(항목 ≥8)이 있는데
-            약한 항목(≤4) 때문에 떨어진 것은 rescue(그 항목만 고친다)로 살린다. 약점을 모아 생성 쪽이 고쳐 다시 넣는다(최대 max_revisions 번). 넘으면 drop.
+2. 결정(rubric.json "rule", 아래 decide 참고 — 실제 성공·실패작 검증 세트로 맞춘 값):
+   drop   — 무게 중앙값 4 미만.
+   pass   — 중앙값 6 이상, 또는 5 이상이면서 first60 말고 튀는 항목(8 이상)이 있음.
+   revise — 그 사이. 튀는 강점이 있으면 rescue(약한 항목만 고친다). 최대 max_revisions 번, 넘으면 drop.
+   검증: `candidates.py validate` — 실제 성공·실패작을 이름 가리고 심사해 규칙이 둘을 가르는지 본다(채점표를 바꾸면 돌린다).
 3. 토너먼트: pass 후보끼리만 짝 비교. 같은 짝을 순서 바꿔 두 번 물어 둘 다 같은 쪽이면 승, 엇갈리면 무승부.
    Elo(시작 1200, K=32). pick 은 Elo 순.
 4. 보정: judge.py 가 출시 판정을 후보와 anchors.jsonl 에 남기면, 심사 AI 마다 "6점 이상 줬는데 keep 이었나"
@@ -118,20 +118,39 @@ def judge_all(cands: list[dict], rb: dict, asker=ask) -> dict:
         return dict(zip(JUDGES, ex.map(one, JUDGES)))
 
 
-def decide(votes: dict, revisions: int, rule: dict, weights: dict | None = None) -> str:
-    """표 수는 보정 무게로 센다(출시 결과를 잘 맞힌 AI 의 표가 더 무겁다). 무게가 없으면 모두 1."""
+def wmedian(votes: dict, weights: dict | None = None) -> float:
+    """무게 중앙값 — 출시 결과를 잘 맞힌 AI 의 표가 더 무겁다(무게 없으면 보통 중앙값). 짝수면 가운데 둘 평균."""
     w = weights or {}
-    v = list(votes.values())
-    if len(v) < rule["min_judges"]:
+    xs = sorted((x, w.get(j, 1.0)) for j, x in votes.items())
+    tot = sum(q for _, q in xs)
+    acc, lo, hi = 0.0, None, None
+    for x, q in xs:
+        acc += q
+        if lo is None and acc >= tot / 2:
+            lo = x
+        if acc > tot / 2:
+            hi = x
+            break
+    return round(((lo if lo is not None else 0) + (hi if hi is not None else lo or 0)) / 2, 2)
+
+
+def peak(prof: dict, rule: dict) -> float:
+    """first60 을 뺀 항목 중 가장 높은 항목 중앙값 — 성공작은 하나가 튄다(검증: 성공 8개 중 7개 ≥7, 실패 6개 모두 ≤5)."""
+    return max((v for k, v in prof.items() if k not in rule.get("not_strength", [])), default=0)
+
+
+def decide(votes: dict, revisions: int, rule: dict, weights: dict | None = None, prof: dict | None = None) -> str:
+    """검증 세트(실제 성공 8·실패 6, docs/refs/rubric-validation.json)로 맞춘 규칙.
+    drop   : 무게 중앙값 < drop_below(4)          — 실패작은 모두 3.3 이하, 성공작은 모두 4.6 이상이었다
+    pass   : 중앙값 ≥ pass_median(6), 또는 중앙값 ≥ pass_with_peak(5) 이면서 튀는 강점(peak ≥ strong 8)
+    revise : 그 사이(최대 max_revisions 번), 넘으면 drop"""
+    if len(votes) < rule["min_judges"]:
         return "unrated"
-    low = sum(w.get(j, 1.0) for j, x in votes.items() if x <= rule["drop_max"])
-    if low >= rule["drop_votes"] and sum(1 for x in v if x <= rule["drop_max"]) * 2 >= len(v):
+    med = wmedian(votes, weights)
+    if med < rule["drop_below"]:
         return "drop"
-    if sum(w.get(j, 1.0) for j, x in votes.items() if x >= rule["pass_min"]) >= rule["pass_votes"] and min(v) > rule["floor"]:
+    if med >= rule["pass_median"] or (med >= rule["pass_with_peak"] and peak(prof or {}, rule) >= rule["strong"]):
         return "pass"
-    med = sorted(v)[len(v) // 2] if len(v) % 2 else sum(sorted(v)[len(v) // 2 - 1:len(v) // 2 + 1]) / 2
-    if med < rule.get("revise_min", 0):
-        return "drop"  # 고쳐도 6~7 까지 오르기 어려운 것 — 고칠 시간을 5점 이상에 쓴다
     return "revise" if revisions < rule["max_revisions"] else "drop"
 
 
@@ -157,12 +176,12 @@ def rescue(c: dict, rule: dict) -> dict | None:
 
 
 def apply_decision(c: dict, rule: dict, weights: dict | None = None) -> str:
-    st = decide(c["votes"], int(c.get("revisions", 0)), rule, weights)
-    if st == "drop" and int(c.get("revisions", 0)) < rule["max_revisions"]:
+    st = decide(c["votes"], int(c.get("revisions", 0)), rule, weights, profile(c))
+    c["median"] = wmedian(c["votes"], weights)
+    if st == "revise":
         r = rescue(c, rule)
         if r:
-            c["rescue"] = r
-            st = "revise"
+            c["rescue"] = r  # 강점은 두고 이 항목만 고친다
     c["status"] = "new" if st == "unrated" else st
     if st == "pass":
         c.setdefault("elo", 1200)
@@ -238,5 +257,29 @@ def calibrate(pool: list[dict]) -> dict:
         if v not in ("keep", "kill"):
             continue
         for w, x in (c.get("votes") or {}).items():
-            hit.setdefault(w, []).append(int((x >= rule["pass_min"]) == (v == "keep")))
+            hit.setdefault(w, []).append(int((x >= rule["pass_median"]) == (v == "keep")))
     return {w: round(0.5 + sum(h) / len(h), 2) if len(h) >= 3 else 1.0 for w, h in hit.items()}
+
+
+VALIDATION = ROOT / "docs" / "refs" / "rubric-validation.json"
+
+
+def validate(asker=ask) -> list[dict]:
+    """채점표 검증: 실제 성공·실패작(이름을 가린 기획 단계 설명)을 눈금 없이 심사해 규칙이 둘을 가르는지."""
+    global anchors
+    items = json.loads(VALIDATION.read_text(encoding="utf-8"))
+    cands = [{"id": i["id"], "hook": i["hook"], "body": {"verb": i["verb"], "stack": i["stack"]}, "part": i["part"],
+              "gates": {"G2": {"evidence": i["first_minute"]}}} for i in items]
+    keep, anchors = anchors, (lambda: [])  # 눈금에 같은 게임이 있으면 정답이 샌다
+    try:
+        rb = rubric()
+        res = judge_all(cands, rb, asker)
+    finally:
+        anchors = keep
+    out = []
+    for i in items:
+        c = {"votes": {w: r[i["id"]]["overall"] for w, r in res.items() if i["id"] in r},
+             "criteria": {w: {k: x for k, x in r[i["id"]].items() if k not in ("weak", "overall")} for w, r in res.items() if i["id"] in r}}
+        st = apply_decision(c, rb["rule"]) if c["votes"] else "unrated"
+        out.append({"id": i["id"], "truth": i["truth"], "median": c.get("median"), "profile": profile(c), "decision": st})
+    return out

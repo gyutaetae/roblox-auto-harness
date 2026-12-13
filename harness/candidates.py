@@ -5,6 +5,7 @@
   python3 harness/candidates.py add <후보.json>     "revises": "<id>" 가 있으면 고칠 차례(revise)인 후보를 고친 판으로 바꾼다
   python3 harness/candidates.py rate                채점표 교차 심사(rating.py) → pass | revise | drop
   python3 harness/candidates.py revise-list         고칠 차례인 후보와 심사 AI 들의 약점
+  python3 harness/candidates.py validate            채점표 검증(실제 성공·실패작을 가리고 심사)
   python3 harness/candidates.py tourney             pass 후보끼리 짝 비교(Elo)
   python3 harness/candidates.py top [N]             Elo 상위(섞기 재료)
   python3 harness/candidates.py status              풀 크기 · 상태별 개수 · 부품 종류별 개수
@@ -166,6 +167,14 @@ def main() -> None:
                 print(json.dumps({"id": c["id"], "hook": c["hook"], "revisions": c.get("revisions", 0),
                                   "votes": c.get("votes"), "profile": rating.profile(c), "rescue": c.get("rescue"),
                                   "weak": c.get("weak")}, ensure_ascii=False))
+    elif cmd == "validate":
+        rows = rating.validate()
+        for r in rows:
+            print(f"{r['truth']:4} {r['id']:10} 중앙 {r['median']} → {r['decision']:7} {r['profile']}")
+        hit = [r for r in rows if r["truth"] == "hit"]
+        flop = [r for r in rows if r["truth"] == "flop"]
+        print(f"성공작 통과 {sum(r['decision'] == 'pass' for r in hit)}/{len(hit)} · 버림 {sum(r['decision'] == 'drop' for r in hit)}"
+              f" | 실패작 통과 {sum(r['decision'] == 'pass' for r in flop)}/{len(flop)}")
     elif cmd == "tourney":
         g = rating.tourney(pool)
         save(pool)
