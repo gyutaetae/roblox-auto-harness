@@ -59,6 +59,20 @@
         "-p"
       ],
       "model": "grok-4.7"
+    },
+    "skeptic": {
+      "cmd": [
+        "codex",
+        "exec",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-m",
+        "gpt-6.2-sol"
+      ],
+      "fallback_models": [
+        "gpt-6-luna"
+      ]
     }
   },
   "rating": {

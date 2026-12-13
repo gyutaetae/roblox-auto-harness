@@ -39,7 +39,11 @@ BATCH = 8
 
 
 def rubric() -> dict:
-    return json.loads(RUBRIC.read_text(encoding="utf-8"))
+    rb = json.loads(RUBRIC.read_text(encoding="utf-8"))
+    mj = (json.loads((ROOT / "harness.json").read_text(encoding="utf-8")).get("rating") or {}).get("min_judges")
+    if mj:  # 목소리 수가 줄면(구독 만료) harness.json rating.min_judges 로 낮춘다
+        rb["rule"]["min_judges"] = int(mj)
+    return rb
 
 
 def anchors() -> list[dict]:

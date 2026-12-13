@@ -125,6 +125,18 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(search, ["agy", "--mode", "plan", "--model", "gemini-4-hydrogen-high", "-p", "q"])
         self.assertEqual(second, ["agy", "--mode", "plan", "--model", "claude-opus-5-5-high", "-p", "q"])
 
+    def test_burn_rate_ignores_resets(self):
+        """burn: 남은 % 가 줄어든 만큼만 센다 — 5시간 초기화로 오른 것은 빼고."""
+        (self.tmp / ".harness").mkdir(exist_ok=True)
+        rows = [("2026-12-14T10:00:00+09:00", 80), ("2026-12-14T11:00:00+09:00", 70), ("2026-12-14T12:00:00+09:00", 100),
+                ("2026-12-14T13:00:00+09:00", 90)]
+        (self.tmp / ".harness/metrics.jsonl").write_text("".join(json.dumps({"ts": t, "type": "usage", "src": "agy", "gemini_session": v}) + "\n"
+                                                                for t, v in rows))
+        r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0,'harness'); import run, datetime as dt; "
+                            "run.now = lambda: dt.datetime.fromisoformat('2026-12-14T13:30:00+09:00'); run.burn(6)"],
+                           cwd=self.tmp, env=self.env, capture_output=True, text=True)
+        self.assertIn("gemini_session   지금  90% 남음 · 6.7%p/시간 · 13.5시간 뒤 바닥", r.stdout, r.stderr)
+
     def test_happy_path_completes_and_commits_each_phase(self):
         r = self.run_task("1-first")
         self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)
@@ -308,7 +320,7 @@ class CandidatesTest(unittest.TestCase):
             return fake
         c = self.cand("aa-one", "A", "B", "clock", "dig")
         c.update(status="pass", median=6.0)
-        self.assertEqual(len(R.premortem(c, asker=fake_for({}))), 4)
+        self.assertEqual(len(R.premortem(c, asker=fake_for({}))), len(R.JUDGES))
         v1, v2 = {**self.cand("aa-one", "A", "B", "clock", "dig"), "hook": "고친 판 하나"}, \
                  {**self.cand("aa-one", "A", "B", "clock", "dig"), "hook": "고친 판 둘"}
         res = R.compare_variants(c, [v1, v2], asker=fake_for({"v0": 6, "v1": 6, "v2": 7}))

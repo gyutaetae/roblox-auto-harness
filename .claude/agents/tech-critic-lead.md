@@ -34,7 +34,7 @@ model: opus
 2차: 타이밍에 기대는 테스트, 경계에서의 형 변환, 매직 넘버, 쓰지 않는 코드, 성능(매 프레임 루프·인스턴스 수).
 옆으로 훑기: 발견마다 같은 패턴이 다른 RemoteEvent·스크립트에도 있는지 grep 하고 묶어서 하나로 보고.
 **데이터 손실·신뢰 경계 위반·한도 없는 지출은 보자마자 치명.**
-위험 큰 diff(1차 항목에 걸림)면 다른 회사 모델 교차 검증: `python3 harness/ask.py codex --component codex-review -f <리뷰요청파일>` — 답은 참고, 실패 테스트로 확인된 것만 고친다.
+위험 큰 diff(1차 항목에 걸림)면 다른 회사 모델 교차 검증: `python3 harness/ask.py skeptic --component codex-review -f <리뷰요청파일>` — 답은 참고, 실패 테스트로 확인된 것만 고친다.
 
 ## 응답 형식
 ```

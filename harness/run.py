@@ -5,6 +5,7 @@
   python3 harness/run.py task <dir>      task 하나의 phase 를 끝까지 돌린다
   python3 harness/run.py status          큐·막힌 task·열린 결정 카드
   python3 harness/run.py measure         구성요소(스킬·에이전트)별 실측 비교 — 살릴지 뺄지 판단 근거
+  python3 harness/run.py burn [시간]     agy 몫(Gemini / Claude·GPT, 5시간·주간)이 시간당 몇 %p 닳는지·바닥까지 몇 시간
 
 원칙
 - 완료 판정은 에이전트가 아니라 러너가 한다: 에이전트가 phase 를 completed 로 적어도
@@ -282,6 +283,8 @@ def agy_usage() -> dict:
         if m:
             out.setdefault(m.group(1).lower(), {})["weekly" if m.group(2) == "Weekly" else "session"] = int(m.group(3))
     _USAGE["agy"] = (time.time(), out)
+    if out:  # 몫이 얼마나 빨리 닳는지 재려고 10분마다 남긴다(run.py burn)
+        record("usage", src="agy", **{f"{k}_{w}": v for k, p in out.items() for w, v in p.items()})
     return out
 
 
@@ -664,6 +667,37 @@ def measure() -> None:
             print("  → 표본 부족(각 3개 이상 필요) — trial 유지")
 
 
+def burn(hours: float = 6) -> None:
+    """agy 몫이 얼마나 빨리 닳나 — 최근 N시간 usage 기록에서 시간당 %p 감소(초기화로 오른 것은 뺀다), 지금 속도면 바닥까지 몇 시간,
+    그동안 어느 모델이 몇 분 돌았나."""
+    since = (now() - dt.timedelta(hours=hours)).isoformat(timespec="seconds")
+    rows, runs = [], {}
+    for line in (METRICS.read_text(encoding="utf-8").splitlines() if METRICS.exists() else []):
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        if j.get("ts", "") < since:
+            continue
+        if j.get("type") == "usage" and j.get("src") == "agy":
+            rows.append(j)
+        elif j.get("type") in ("phase", "ask"):
+            m = j.get("model") or j.get("who") or "?"
+            runs[m] = runs.get(m, 0) + int(j.get("seconds") or 0)
+    if len(rows) < 2:
+        print(f"최근 {hours}시간 usage 기록이 2개 미만 — 루프가 더 돌아야 잴 수 있다")
+        return
+    span = (dt.datetime.fromisoformat(rows[-1]["ts"]) - dt.datetime.fromisoformat(rows[0]["ts"])).total_seconds() / 3600
+    for k in sorted({k for r in rows for k in r if k.endswith(("_weekly", "_session"))}):
+        vals = [r[k] for r in rows if k in r]
+        used = sum(max(0, a - b) for a, b in zip(vals, vals[1:]))
+        rate = used / span if span else 0
+        left = f"{vals[-1] / rate:.1f}시간 뒤 바닥" if rate else "닳지 않음"
+        print(f"{k:16} 지금 {vals[-1]:>3}% 남음 · {rate:.1f}%p/시간 · {left}")
+    print(f"({span:.1f}시간 동안 {len(rows)}번 잼) 모델별 돈 시간(분):",
+          ", ".join(f"{m} {s // 60}" for m, s in sorted(runs.items(), key=lambda x: -x[1])))
+
+
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "loop":
@@ -675,6 +709,8 @@ def main() -> None:
         status()
     elif cmd == "measure":
         measure()
+    elif cmd == "burn":
+        burn(float(sys.argv[2]) if len(sys.argv) > 2 else 6)
     else:
         print(__doc__)
         sys.exit(2)
