@@ -182,6 +182,23 @@ class HarnessTest(unittest.TestCase):
         r = self.run_task("1-first")
         self.assertEqual(self.top_status("1-first"), "completed", r.stdout + r.stderr)
 
+    def test_refs_tasks_wait_when_judges_out_of_quota(self):
+        """심사 목소리(agy Gemini)의 몫이 바닥이면 refs task 는 건너뛰고 게임 구현 task 만 돌린다."""
+        self.make_task("2-scout", 1)
+        idx = self.tmp / "tasks/2-scout/index.json"
+        d = json.loads(idx.read_text()); d["game"] = "refs"; idx.write_text(json.dumps(d))
+        cfg = json.loads((self.tmp / "harness.json").read_text())
+        cfg["external"]["gemini"] = {"cmd": ["agy"], "model": "gemini-x"}
+        cfg["rating"] = {"judges": ["gemini", "second"], "min_judges": 2}
+        (self.tmp / "harness.json").write_text(json.dumps(cfg))
+        code = ("import sys,json; sys.path.insert(0,'harness'); import run; run.over_cap = lambda m, a: {out}; "
+                "print(json.dumps([run.judges_ready(), run.runnable()]))")
+        def ask(out):
+            r = subprocess.run([sys.executable, "-c", code.format(out=out)], cwd=self.tmp, env=self.env, capture_output=True, text=True)
+            return json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual(ask("'gemini' in m"), [False, ["1-first"]])
+        self.assertEqual(ask("False"), [True, ["1-first", "2-scout"]])
+
     def test_task_without_game_stops(self):
         idx = self.tmp / "tasks/1-first/index.json"
         d = json.loads(idx.read_text()); d.pop("game"); idx.write_text(json.dumps(d))

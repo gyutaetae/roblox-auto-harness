@@ -125,6 +125,36 @@ def pending_tasks() -> list[str]:
     return [t["dir"] for t in top()["tasks"] if t.get("status") == "pending"]
 
 
+def judges_ready() -> bool:
+    """후보 심사(game "refs" task)에 쓸 목소리가 min_judges 만큼 남았나. 모자라면 refs task 는 미루고 게임 구현만 한다
+    (예: Gemini 주간 몫이 바닥 → 심사·검색은 몫이 돌아올 때까지 기다리고, 그동안 밀린 구현을 claude 로)."""
+    cfg = config()
+    judges = (cfg.get("rating") or {}).get("judges")
+    if not judges:
+        return True
+    rb = load(ROOT / "harness" / "rubric.json", {}) or {}
+    need = int((cfg.get("rating") or {}).get("min_judges") or rb.get("rule", {}).get("min_judges", 3))
+    b, ok = cfg.get("budget", {}), 0
+    for j in judges:
+        ext = cfg.get("external", {}).get(j) or {}
+        if ext and Path(ext["cmd"][0]).name == "agy":
+            ok += not over_cap("agy:" + ext.get("model", ""), "main")
+        elif j == "second" and not ext:
+            u = claude_usage("second")
+            ok += u.get("weekly", 0) < b.get("second_weekly_max", 101) and u.get("session", 0) < b.get("second_session_max", 98)
+        else:
+            ok += 1
+    return ok >= need
+
+
+def runnable() -> list[str]:
+    """지금 돌릴 수 있는 대기 task — 심사 목소리가 모자라면 refs(후보·심사) task 는 뺀다."""
+    todo = pending_tasks()
+    if todo and not judges_ready():
+        todo = [t for t in todo if (load(TASKS / t / "index.json", {}) or {}).get("game") != "refs"]
+    return todo
+
+
 # ---------------------------------------------------------------- 구성요소 실측(A/B)
 
 def components_off(task_dir: str) -> list[str]:
@@ -572,7 +602,10 @@ def choose_and_plan() -> bool:
         log("오늘 스스로 만든 task 상한 — 쉼")
         return False
     log("큐 비었음 → 다음 할 일 고르기")
-    r = call_claude("`.claude/skills/next-task/SKILL.md` 를 읽고 그대로 따른다(헤드리스 — 사람에게 묻지 않는다).",
+    note = "" if judges_ready() else (
+        "\n\n[러너 알림] 지금은 심사 목소리가 모자라다(rating.judges 의 몫 바닥). 후보 심사·사전부검·스카우트처럼 "
+        "game \"refs\" 인 일은 고르지 말고, 게임 구현(미룬 task 이어 하기·이미 고른 게임의 다음 조각)만 고른다.")
+    r = call_claude("`.claude/skills/next-task/SKILL.md` 를 읽고 그대로 따른다(헤드리스 — 사람에게 묻지 않는다)." + note,
                     cfg.get("models", {}).get("next_task", "claude-opus-5-5"))
     choice = load(TASKS / "next.json", {}) or {}
     if not choice.get("goal"):
@@ -616,12 +649,12 @@ def loop() -> None:
         if wait:
             time.sleep(wait)
             continue
-        todo = pending_tasks()
+        todo = runnable()
         if todo:
             if run_task(todo[0]) == "completed":
                 after_task(todo[0])
             continue
-        if not choose_and_plan():
+        if not choose_and_plan() or not runnable():  # 심사 못 하는 refs task 만 생겼으면 다시 고르지 말고 쉰다
             time.sleep(int(config().get("loop", {}).get("idle_sleep_sec", 1800)))
 
 
